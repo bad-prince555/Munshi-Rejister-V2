@@ -27,8 +27,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etForeman: EditText
     private lateinit var etMobile: EditText
     private lateinit var etArea: EditText
-    private lateinit var etSkilled: EditText
-    private lateinit var etUnskilled: EditText
     private lateinit var etWorkers: EditText
     private lateinit var tvCount: TextView
     private lateinit var tvRecentList: TextView
@@ -73,8 +71,6 @@ class MainActivity : AppCompatActivity() {
         etForeman = findViewById(R.id.etForeman)
         etMobile = findViewById(R.id.etMobile)
         etArea = findViewById(R.id.etArea)
-        etSkilled = findViewById(R.id.etSkilled)
-        etUnskilled = findViewById(R.id.etUnskilled)
         etWorkers = findViewById(R.id.etWorkers)
         tvCount = findViewById(R.id.tvCount)
         tvRecentList = findViewById(R.id.tvRecentList)
@@ -102,7 +98,7 @@ class MainActivity : AppCompatActivity() {
             exportFile("munshi-manpower.csv", "text/csv", buildCsvText())
         }
         findViewById<Button>(R.id.btnExportJson).setOnClickListener {
-            exportFile("munshi-backup.json", "application/json", loadEntriesArray().toString(2))
+            exportFile("munshi-backup.json", "application/json", buildJsonText())
         }
 
         navEntry.setOnClickListener { switchTab(0) }
@@ -244,8 +240,6 @@ class MainActivity : AppCompatActivity() {
             toast("Foreman name zaroori hai")
             return
         }
-        val skilledStr = etSkilled.text.toString().trim()
-        val unskilledStr = etUnskilled.text.toString().trim()
         val workersStr = etWorkers.text.toString().trim()
         val date = selectedDateIso
         if (date == null) {
@@ -253,10 +247,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val hasSplit = skilledStr.isNotEmpty() || unskilledStr.isNotEmpty()
-        val skilled = skilledStr.toIntOrNull() ?: 0
-        val unskilled = unskilledStr.toIntOrNull() ?: 0
-        val totalWorkers = if (hasSplit) skilled + unskilled else (workersStr.toIntOrNull() ?: 0)
+        val workers = workersStr.toIntOrNull() ?: 0
 
         val obj = JSONObject().apply {
             put("date", date)
@@ -264,10 +255,7 @@ class MainActivity : AppCompatActivity() {
             put("mobile", etMobile.text.toString().trim())
             put("trade", spTrade.selectedItem.toString())
             put("area", etArea.text.toString().trim())
-            put("hasSplit", hasSplit)
-            put("skilled", skilled)
-            put("unskilled", unskilled)
-            put("workers", totalWorkers)
+            put("workers", workers)
             put("inTime", selectedInTime ?: "")
             put("outTime", selectedOutTime ?: "")
         }
@@ -278,8 +266,6 @@ class MainActivity : AppCompatActivity() {
         etForeman.text.clear()
         etMobile.text.clear()
         etArea.text.clear()
-        etSkilled.text.clear()
-        etUnskilled.text.clear()
         etWorkers.text.clear()
 
         renderEntries()
@@ -295,16 +281,9 @@ class MainActivity : AppCompatActivity() {
             val sb = StringBuilder()
             for (i in arr.length() - 1 downTo 0) {
                 val e = arr.getJSONObject(i)
-                val hasSplit = e.optBoolean("hasSplit", false)
-                val s = e.optInt("skilled", 0)
-                val u = e.optInt("unskilled", 0)
-                val w = e.optInt("workers", s + u)
+                val w = e.optInt("workers", 0)
                 sb.append("• ${e.optString("foreman")} (${e.optString("trade")}) - ")
-                if (hasSplit && (s > 0 || u > 0)) {
-                    sb.append("S:$s U:$u = $w | ${e.optString("date")}\n")
-                } else {
-                    sb.append("Workers: $w | ${e.optString("date")}\n")
-                }
+                sb.append("Qty: $w | ${normalizeDate(e.optString("date"))}\n")
                 if (e.optString("area").isNotEmpty()) {
                     sb.append("   Area: ${e.optString("area")}\n")
                 }
@@ -322,10 +301,7 @@ class MainActivity : AppCompatActivity() {
         sb.append("*Daily Manpower Report*\n")
         sb.append("Date: ${selectedDate.ifEmpty { "Select date" }}\n\n")
 
-        var grandSkilled = 0
-        var grandUnskilled = 0
         var grandWorkers = 0
-        var anySplitUsed = false
         var matchCount = 0
 
         for (i in 0 until arr.length()) {
@@ -334,26 +310,14 @@ class MainActivity : AppCompatActivity() {
                 matchCount++
                 val foreman = e.optString("foreman").trim()
                 val trade = e.optString("trade").trim()
-                val hasSplit = e.optBoolean("hasSplit", false)
-                val skilled = e.optInt("skilled", 0)
-                val unskilled = e.optInt("unskilled", 0)
-                val workers = e.optInt("workers", skilled + unskilled)
+                val workers = e.optInt("workers", 0)
                 val area = e.optString("area").trim()
 
-                grandSkilled += skilled
-                grandUnskilled += unskilled
                 grandWorkers += workers
 
-                if (trade.isNotEmpty()) sb.append("*$trade*\n")
-                if (hasSplit) {
-                    anySplitUsed = true
-                    sb.append("• $foreman (Skilled: $skilled, Unskilled: $unskilled) = *$workers*\n")
-                } else {
-                    sb.append("*Foreman* $foreman\n")
-                    sb.append("*Workers* $workers\n")
-                }
-
-                if (area.isNotEmpty()) sb.append("Area: $area\n")
+                sb.append("✦ *Foreman:* $foreman\n")
+                if (trade.isNotEmpty()) sb.append("✦ *$trade:* *$workers*\n")
+                if (area.isNotEmpty()) sb.append("✦ Area: $area\n")
                 sb.append("\n")
             }
         }
@@ -362,26 +326,20 @@ class MainActivity : AppCompatActivity() {
             sb.append("Koi entry nahi mili.\n\n")
         }
 
-        if (anySplitUsed) {
-            sb.append("*Grand Total: $grandWorkers* (Skilled: $grandSkilled | Unskilled: $grandUnskilled)")
-        } else {
-            sb.append("*Grand Total: $grandWorkers Workers*")
-        }
+        sb.append("✦ *Grand Total: $grandWorkers*")
         return sb.toString().trim()
     }
 
     private fun buildCsvText(): String {
         val arr = loadEntriesArray()
-        val sb = StringBuilder("Date,Foreman,Mobile,Trade,Area,Skilled,Unskilled,Workers,InTime,OutTime\n")
+        val sb = StringBuilder("Date,Foreman,Mobile,Trade,Area,Workers,InTime,OutTime\n")
         for (i in 0 until arr.length()) {
             val e = arr.getJSONObject(i)
-            val s = e.optInt("skilled", 0)
-            val u = e.optInt("unskilled", 0)
-            val w = e.optInt("workers", s + u)
+            val w = e.optInt("workers", 0)
             val values = listOf(
                 e.optString("date"), e.optString("foreman"), e.optString("mobile"),
-                e.optString("trade"), e.optString("area"), s.toString(), u.toString(),
-                w.toString(), e.optString("inTime"), e.optString("outTime")
+                e.optString("trade"), e.optString("area"), w.toString(),
+                e.optString("inTime"), e.optString("outTime")
             )
             sb.append(values.joinToString(",") { csvCell(it) }).append('\n')
         }
@@ -390,6 +348,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun csvCell(value: String): String =
         "\"${value.replace("\"", "\"\"")}\""
+
+    private fun buildJsonText(): String {
+        val source = loadEntriesArray()
+        val result = JSONArray()
+        for (i in 0 until source.length()) {
+            val e = source.getJSONObject(i)
+            val entry = JSONObject().apply {
+                put("date", normalizeDate(e.optString("date")))
+                put("foreman", e.optString("foreman"))
+                put("mobile", e.optString("mobile"))
+                put("trade", e.optString("trade"))
+                put("area", e.optString("area"))
+                put("workers", e.optInt("workers", 0))
+                put("inTime", e.optString("inTime"))
+                put("outTime", e.optString("outTime"))
+            }
+            result.put(entry)
+        }
+        return result.toString(2)
+    }
 
     private fun shareOnWhatsApp() {
         val report = buildReportText()

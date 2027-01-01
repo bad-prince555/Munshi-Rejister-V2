@@ -193,59 +193,7 @@
                             </LinearLayout>
                         </LinearLayout>
 
-                        <!-- Skilled & Unskilled (Optional) -->
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:orientation="horizontal">
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginEnd="6dp"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Skilled (Optional)"
-                                    android:textColor="@color/text_dark"
-                                    android:textSize="13sp" />
-
-                                <EditText
-                                    android:id="@+id/etSkilled"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="46dp"
-                                    android:hint="0"
-                                    android:inputType="number" />
-                            </LinearLayout>
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="6dp"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Unskilled (Optional)"
-                                    android:textColor="@color/text_dark"
-                                    android:textSize="13sp" />
-
-                                <EditText
-                                    android:id="@+id/etUnskilled"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="46dp"
-                                    android:hint="0"
-                                    android:inputType="number" />
-                            </LinearLayout>
-                        </LinearLayout>
-
-                        <!-- Total Workers (Optional direct input) -->
+                        <!-- Workers / Quantity -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -255,7 +203,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Total Workers (Optional - if Skilled/Unskilled empty)"
+                                android:text="Workers / Quantity"
                                 android:textColor="@color/text_dark"
                                 android:textSize="13sp" />
 
