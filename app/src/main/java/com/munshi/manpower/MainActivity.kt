@@ -2,14 +2,13 @@ package com.munshi.manpower
 
 import android.content.Intent
 import android.os.Bundle
-import android.os.Environment
 import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -38,6 +37,24 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navEntry: Button
     private lateinit var navWhatsapp: Button
     private lateinit var navFiles: Button
+    private var pendingExportContent = ""
+    private val createDocument = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val uri = result.data?.data
+            if (uri != null) {
+                try {
+                    contentResolver.openOutputStream(uri)?.use {
+                        it.write(pendingExportContent.toByteArray(Charsets.UTF_8))
+                    } ?: throw IllegalStateException("Could not open the selected file")
+                    toast("File saved successfully")
+                } catch (e: Exception) {
+                    toast("Export failed: ${e.message}")
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,13 +87,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSave).setOnClickListener { saveEntry() }
         findViewById<Button>(R.id.btnShareWa).setOnClickListener { shareOnWhatsApp() }
         findViewById<Button>(R.id.btnExportTxt).setOnClickListener {
-            exportFile("munshi-report.txt", buildReportText())
+            exportFile("munshi-report.txt", "text/plain", buildReportText())
         }
         findViewById<Button>(R.id.btnExportCsv).setOnClickListener {
-            exportFile("munshi-manpower.csv", buildCsvText())
+            exportFile("munshi-manpower.csv", "text/csv", buildCsvText())
         }
         findViewById<Button>(R.id.btnExportJson).setOnClickListener {
-            exportFile("munshi-backup.json", loadEntriesArray().toString(2))
+            exportFile("munshi-backup.json", "application/json", loadEntriesArray().toString(2))
         }
 
         navEntry.setOnClickListener { switchTab(0) }
@@ -258,12 +275,18 @@ class MainActivity : AppCompatActivity() {
             val s = e.optInt("skilled", 0)
             val u = e.optInt("unskilled", 0)
             val w = e.optInt("workers", s + u)
-            sb.append("${e.optString("date")},\"${e.optString("foreman")}\",${e.optString("mobile")},")
-            sb.append("${e.optString("trade")},\"${e.optString("area")}\",$s,$u,$w,")
-            sb.append("${e.optString("inTime")},${e.optString("outTime")}\n")
+            val values = listOf(
+                e.optString("date"), e.optString("foreman"), e.optString("mobile"),
+                e.optString("trade"), e.optString("area"), s.toString(), u.toString(),
+                w.toString(), e.optString("inTime"), e.optString("outTime")
+            )
+            sb.append(values.joinToString(",") { csvCell(it) }).append('\n')
         }
         return sb.toString()
     }
+
+    private fun csvCell(value: String): String =
+        "\"${value.replace("\"", "\"\"")}\""
 
     private fun shareOnWhatsApp() {
         val report = buildReportText()
@@ -283,15 +306,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun exportFile(fileName: String, content: String) {
-        try {
-            val dir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
-            val file = File(dir, fileName)
-            file.writeText(content)
-            toast("Saved: ${file.name}")
-        } catch (e: Exception) {
-            toast("Export failed: ${e.message}")
+    private fun exportFile(fileName: String, mimeType: String, content: String) {
+        pendingExportContent = content
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mimeType
+            putExtra(Intent.EXTRA_TITLE, fileName)
         }
+        createDocument.launch(intent)
     }
 
     private fun switchTab(index: Int) {
