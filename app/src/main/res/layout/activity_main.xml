@@ -83,11 +83,13 @@
                             android:textColor="@color/text_dark"
                             android:textSize="13sp" />
 
-                        <Spinner
-                            android:id="@+id/spDate"
+                        <Button
+                            android:id="@+id/btnDate"
                             android:layout_width="match_parent"
                             android:layout_height="46dp"
-                            android:layout_marginBottom="10dp" />
+                            android:layout_marginBottom="10dp"
+                            android:text="Select date"
+                            android:textAllCaps="false" />
 
                         <!-- Foreman & Mobile -->
                         <LinearLayout
@@ -286,10 +288,12 @@
                                     android:textColor="@color/text_dark"
                                     android:textSize="13sp" />
 
-                                <Spinner
-                                    android:id="@+id/spInTime"
+                                <Button
+                                    android:id="@+id/btnInTime"
                                     android:layout_width="match_parent"
-                                    android:layout_height="46dp" />
+                                    android:layout_height="46dp"
+                                    android:text="Select time"
+                                    android:textAllCaps="false" />
                             </LinearLayout>
 
                             <LinearLayout
@@ -306,10 +310,12 @@
                                     android:textColor="@color/text_dark"
                                     android:textSize="13sp" />
 
-                                <Spinner
-                                    android:id="@+id/spOutTime"
+                                <Button
+                                    android:id="@+id/btnOutTime"
                                     android:layout_width="match_parent"
-                                    android:layout_height="46dp" />
+                                    android:layout_height="46dp"
+                                    android:text="Select time"
+                                    android:textAllCaps="false" />
                             </LinearLayout>
                         </LinearLayout>
 

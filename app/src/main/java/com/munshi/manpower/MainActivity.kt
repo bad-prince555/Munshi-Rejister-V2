@@ -1,6 +1,9 @@
 package com.munshi.manpower
 
 import android.content.Intent
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.DialogInterface
 import android.os.Bundle
 import android.view.View
 import android.widget.*
@@ -17,10 +20,10 @@ class MainActivity : AppCompatActivity() {
     private val prefsName = "munshi_manpower_prefs"
     private val keyEntries = "entries_json"
 
-    private lateinit var spDate: Spinner
     private lateinit var spTrade: Spinner
-    private lateinit var spInTime: Spinner
-    private lateinit var spOutTime: Spinner
+    private lateinit var btnDate: Button
+    private lateinit var btnInTime: Button
+    private lateinit var btnOutTime: Button
     private lateinit var etForeman: EditText
     private lateinit var etMobile: EditText
     private lateinit var etArea: EditText
@@ -38,6 +41,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navWhatsapp: Button
     private lateinit var navFiles: Button
     private var pendingExportContent = ""
+    private var selectedDateIso: String? = isoDate(Calendar.getInstance())
+    private var selectedInTime: String? = null
+    private var selectedOutTime: String? = null
     private val createDocument = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -60,10 +66,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        spDate = findViewById(R.id.spDate)
         spTrade = findViewById(R.id.spTrade)
-        spInTime = findViewById(R.id.spInTime)
-        spOutTime = findViewById(R.id.spOutTime)
+        btnDate = findViewById(R.id.btnDate)
+        btnInTime = findViewById(R.id.btnInTime)
+        btnOutTime = findViewById(R.id.btnOutTime)
         etForeman = findViewById(R.id.etForeman)
         etMobile = findViewById(R.id.etMobile)
         etArea = findViewById(R.id.etArea)
@@ -81,9 +87,12 @@ class MainActivity : AppCompatActivity() {
         navWhatsapp = findViewById(R.id.navWhatsapp)
         navFiles = findViewById(R.id.navFiles)
 
-        setupSpinners()
+        setupInputs()
         renderEntries()
 
+        btnDate.setOnClickListener { showDatePicker() }
+        btnInTime.setOnClickListener { showTimePicker(isInTime = true) }
+        btnOutTime.setOnClickListener { showTimePicker(isInTime = false) }
         findViewById<Button>(R.id.btnSave).setOnClickListener { saveEntry() }
         findViewById<Button>(R.id.btnShareWa).setOnClickListener { shareOnWhatsApp() }
         findViewById<Button>(R.id.btnExportTxt).setOnClickListener {
@@ -101,27 +110,123 @@ class MainActivity : AppCompatActivity() {
         navFiles.setOnClickListener { switchTab(2) }
     }
 
-    private fun setupSpinners() {
-        val sdf = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
-        val dates = mutableListOf<String>()
-        val cal = Calendar.getInstance()
-        for (i in 0 until 15) {
-            dates.add(sdf.format(cal.time))
-            cal.add(Calendar.DAY_OF_YEAR, -1)
-        }
-        spDate.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, dates)
-
+    private fun setupInputs() {
         val trades = listOf("Fitter", "Electrician", "Carpenter", "Begari", "Helper", "Mason", "Welder")
         spTrade.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, trades)
+        updateDateButton()
+        updateTimeButton(isInTime = true)
+        updateTimeButton(isInTime = false)
+    }
 
-        val times = mutableListOf("")
-        for (h in 6..22) {
-            times.add(String.format("%02d:00", h))
-            times.add(String.format("%02d:30", h))
+    private fun showDatePicker() {
+        val initialDate = selectedDateIso?.let(::parseIsoDate) ?: Calendar.getInstance()
+        val dialog = DatePickerDialog(
+            this,
+            { _, year, month, day ->
+                selectedDateIso = isoDate(year, month, day)
+                updateDateButton()
+                tvWaPreview.text = buildReportText()
+            },
+            initialDate.get(Calendar.YEAR),
+            initialDate.get(Calendar.MONTH),
+            initialDate.get(Calendar.DAY_OF_MONTH)
+        )
+        dialog.setButton(DialogInterface.BUTTON_NEUTRAL, "Clear") { _, _ ->
+            selectedDateIso = null
+            updateDateButton()
+            tvWaPreview.text = buildReportText()
         }
-        val timeAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, times)
-        spInTime.adapter = timeAdapter
-        spOutTime.adapter = timeAdapter
+        dialog.setOnShowListener {
+            dialog.getButton(DatePickerDialog.BUTTON_POSITIVE).text = "Set"
+        }
+        dialog.show()
+    }
+
+    private fun showTimePicker(isInTime: Boolean) {
+        val currentValue = if (isInTime) selectedInTime else selectedOutTime
+        val initialTime = parseTime(currentValue)
+        val dialog = TimePickerDialog(
+            this,
+            { _, hour, minute ->
+                val value = String.format(Locale.getDefault(), "%02d:%02d", hour, minute)
+                if (isInTime) selectedInTime = value else selectedOutTime = value
+                updateTimeButton(isInTime)
+            },
+            initialTime.first,
+            initialTime.second,
+            false
+        )
+        dialog.setButton(DialogInterface.BUTTON_NEUTRAL, "Clear") { _, _ ->
+            if (isInTime) selectedInTime = null else selectedOutTime = null
+            updateTimeButton(isInTime)
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(TimePickerDialog.BUTTON_POSITIVE).text = "Set"
+        }
+        dialog.show()
+    }
+
+    private fun updateDateButton() {
+        btnDate.text = selectedDateIso?.let { iso ->
+            val date = parseIsoDate(iso)
+            SimpleDateFormat("EEE, d MMM / yyyy-MM-dd", Locale.getDefault()).format(date.time)
+        } ?: "Select date"
+    }
+
+    private fun updateTimeButton(isInTime: Boolean) {
+        val value = if (isInTime) selectedInTime else selectedOutTime
+        val button = if (isInTime) btnInTime else btnOutTime
+        button.text = value?.let(::formatTime) ?: "Select time"
+    }
+
+    private fun parseTime(value: String?): Pair<Int, Int> {
+        val formats = listOf("HH:mm", "h:mm a")
+        val parsed = value?.let { text ->
+            formats.firstNotNullOfOrNull { pattern ->
+                try {
+                    SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }.parse(text)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+        val calendar = Calendar.getInstance()
+        if (parsed != null) calendar.time = parsed
+        return calendar.get(Calendar.HOUR_OF_DAY) to calendar.get(Calendar.MINUTE)
+    }
+
+    private fun formatTime(value: String): String {
+        val (hour, minute) = parseTime(value)
+        val calendar = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+        }
+        return SimpleDateFormat("h:mm a", Locale.getDefault()).format(calendar.time)
+    }
+
+    private fun isoDate(calendar: Calendar): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(calendar.time)
+
+    private fun isoDate(year: Int, zeroBasedMonth: Int, day: Int): String =
+        String.format(Locale.US, "%04d-%02d-%02d", year, zeroBasedMonth + 1, day)
+
+    private fun parseIsoDate(value: String): Calendar {
+        val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            isLenient = false
+        }.parse(value)
+        return Calendar.getInstance().apply { time = parsed ?: Date() }
+    }
+
+    private fun normalizeDate(value: String): String {
+        if (value.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) return value
+        return try {
+            val parsed = SimpleDateFormat("dd/MM/yyyy", Locale.US).apply {
+                isLenient = false
+            }.parse(value)
+            parsed?.let { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(it) } ?: value
+        } catch (_: Exception) {
+            value
+        }
     }
 
     private fun loadEntriesArray(): JSONArray {
@@ -142,6 +247,11 @@ class MainActivity : AppCompatActivity() {
         val skilledStr = etSkilled.text.toString().trim()
         val unskilledStr = etUnskilled.text.toString().trim()
         val workersStr = etWorkers.text.toString().trim()
+        val date = selectedDateIso
+        if (date == null) {
+            toast("Date select karein")
+            return
+        }
 
         val hasSplit = skilledStr.isNotEmpty() || unskilledStr.isNotEmpty()
         val skilled = skilledStr.toIntOrNull() ?: 0
@@ -149,7 +259,7 @@ class MainActivity : AppCompatActivity() {
         val totalWorkers = if (hasSplit) skilled + unskilled else (workersStr.toIntOrNull() ?: 0)
 
         val obj = JSONObject().apply {
-            put("date", spDate.selectedItem.toString())
+            put("date", date)
             put("foreman", foreman)
             put("mobile", etMobile.text.toString().trim())
             put("trade", spTrade.selectedItem.toString())
@@ -158,8 +268,8 @@ class MainActivity : AppCompatActivity() {
             put("skilled", skilled)
             put("unskilled", unskilled)
             put("workers", totalWorkers)
-            put("inTime", spInTime.selectedItem.toString())
-            put("outTime", spOutTime.selectedItem.toString())
+            put("inTime", selectedInTime ?: "")
+            put("outTime", selectedOutTime ?: "")
         }
         val arr = loadEntriesArray()
         arr.put(obj)
@@ -204,19 +314,13 @@ class MainActivity : AppCompatActivity() {
         tvWaPreview.text = buildReportText()
     }
 
-    private fun toIsoDate(ddMmYyyy: String): String {
-        val parts = ddMmYyyy.split("/")
-        return if (parts.size == 3) "${parts[2]}-${parts[1]}-${parts[0]}" else ddMmYyyy
-    }
-
     private fun buildReportText(): String {
         val arr = loadEntriesArray()
-        val selectedDate = spDate.selectedItem?.toString() ?: ""
-        val isoDate = toIsoDate(selectedDate)
+        val selectedDate = selectedDateIso ?: ""
 
         val sb = StringBuilder()
-        sb.append("Daily Manpower Report\n")
-        sb.append("Date: $isoDate\n\n")
+        sb.append("*Daily Manpower Report*\n")
+        sb.append("Date: ${selectedDate.ifEmpty { "Select date" }}\n\n")
 
         var grandSkilled = 0
         var grandUnskilled = 0
@@ -226,7 +330,7 @@ class MainActivity : AppCompatActivity() {
 
         for (i in 0 until arr.length()) {
             val e = arr.getJSONObject(i)
-            if (e.optString("date") == selectedDate) {
+            if (normalizeDate(e.optString("date")) == selectedDate && selectedDate.isNotEmpty()) {
                 matchCount++
                 val foreman = e.optString("foreman").trim()
                 val trade = e.optString("trade").trim()
@@ -240,14 +344,13 @@ class MainActivity : AppCompatActivity() {
                 grandUnskilled += unskilled
                 grandWorkers += workers
 
-                sb.append("Foreman: *$foreman*\n")
-                if (trade.isNotEmpty()) sb.append("_${trade}_\n")
-
-                if (hasSplit && (skilled > 0 || unskilled > 0)) {
+                if (trade.isNotEmpty()) sb.append("*$trade*\n")
+                if (hasSplit) {
                     anySplitUsed = true
-                    sb.append("• Skilled: $skilled, Unskilled: $unskilled = *${skilled + unskilled}*\n")
+                    sb.append("• $foreman (Skilled: $skilled, Unskilled: $unskilled) = *$workers*\n")
                 } else {
-                    sb.append("• Workers: *$workers*\n")
+                    sb.append("*Foreman* $foreman\n")
+                    sb.append("*Workers* $workers\n")
                 }
 
                 if (area.isNotEmpty()) sb.append("Area: $area\n")
