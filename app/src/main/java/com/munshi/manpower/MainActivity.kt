@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
@@ -29,7 +30,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etArea: EditText
     private lateinit var etWorkers: EditText
     private lateinit var tvCount: TextView
-    private lateinit var tvRecentList: TextView
+    private lateinit var recentEntriesContainer: LinearLayout
     private lateinit var tvWaPreview: TextView
 
     private lateinit var tabEntry: LinearLayout
@@ -73,7 +74,7 @@ class MainActivity : AppCompatActivity() {
         etArea = findViewById(R.id.etArea)
         etWorkers = findViewById(R.id.etWorkers)
         tvCount = findViewById(R.id.tvCount)
-        tvRecentList = findViewById(R.id.tvRecentList)
+        recentEntriesContainer = findViewById(R.id.recentEntriesContainer)
         tvWaPreview = findViewById(R.id.tvWaPreview)
 
         tabEntry = findViewById(R.id.tabEntry)
@@ -275,23 +276,87 @@ class MainActivity : AppCompatActivity() {
     private fun renderEntries() {
         val arr = loadEntriesArray()
         tvCount.text = "${arr.length()} entries"
+        recentEntriesContainer.removeAllViews()
         if (arr.length() == 0) {
-            tvRecentList.text = "Abhi koi entry nahi hai."
+            val emptyMessage = TextView(this).apply {
+                text = "Abhi koi entry nahi hai."
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_muted))
+                textSize = 14f
+                setPadding(0, dp(8), 0, dp(4))
+            }
+            recentEntriesContainer.addView(emptyMessage)
         } else {
-            val sb = StringBuilder()
             for (i in arr.length() - 1 downTo 0) {
                 val e = arr.getJSONObject(i)
-                val w = e.optInt("workers", 0)
-                sb.append("• ${e.optString("foreman")} (${e.optString("trade")}) - ")
-                sb.append("Qty: $w | ${normalizeDate(e.optString("date"))}\n")
-                if (e.optString("area").isNotEmpty()) {
-                    sb.append("   Area: ${e.optString("area")}\n")
-                }
+                recentEntriesContainer.addView(createRecentEntryRow(i, e))
             }
-            tvRecentList.text = sb.toString().trim()
         }
         tvWaPreview.text = buildReportText()
     }
+
+    private fun createRecentEntryRow(index: Int, entry: JSONObject): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        val details = buildString {
+            append("• ${entry.optString("foreman")} (${entry.optString("trade")})\n")
+            append("Date: ${normalizeDate(entry.optString("date"))}")
+            append("  |  Workers: ${entry.optInt("workers", 0)}")
+            val mobile = entry.optString("mobile")
+            if (mobile.isNotEmpty()) append("\nMobile: $mobile")
+            val area = entry.optString("area")
+            if (area.isNotEmpty()) append("\nArea: $area")
+            val inTime = entry.optString("inTime")
+            val outTime = entry.optString("outTime")
+            if (inTime.isNotEmpty() || outTime.isNotEmpty()) {
+                append("\nTime: ${inTime.ifEmpty { "-" }} - ${outTime.ifEmpty { "-" }}")
+            }
+        }
+        val detailsView = TextView(this).apply {
+            text = details
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_muted))
+            textSize = 14f
+            setPadding(0, dp(4), dp(8), dp(4))
+        }
+        row.addView(detailsView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val deleteButton = Button(this).apply {
+            text = "Delete"
+            isAllCaps = false
+            setOnClickListener {
+                confirmDeleteEntry(index, entry.optString("foreman"))
+            }
+        }
+        row.addView(deleteButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(48)
+        ))
+        return row
+    }
+
+    private fun confirmDeleteEntry(index: Int, foreman: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Delete entry?")
+            .setMessage("Delete the entry for $foreman? This cannot be undone.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete") { _, _ ->
+                val entries = loadEntriesArray()
+                if (index in 0 until entries.length()) {
+                    entries.remove(index)
+                    saveEntriesArray(entries)
+                    renderEntries()
+                    toast("Entry deleted")
+                } else {
+                    toast("Could not find entry to delete")
+                }
+            }
+            .show()
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     private fun buildReportText(): String {
         val arr = loadEntriesArray()
