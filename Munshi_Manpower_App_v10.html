@@ -382,6 +382,21 @@
     async function migrateLegacyKeys() {
       let migrated = 0;
       const presentIds = new Set(entries.map(entry => entry.id));
+      try {
+        const nativeEntries = window.AndroidDownload?.getLegacyEntries?.();
+        if (nativeEntries) {
+          parseEntryList(nativeEntries, "Android SharedPreferences").forEach((item, index) => {
+            const entry = normalizeEntry({ ...item, id: item?.id || `android-prefs-${index}` });
+            if (!presentIds.has(entry.id)) {
+              entries.push(entry);
+              presentIds.add(entry.id);
+              migrated++;
+            }
+          });
+        }
+      } catch (error) {
+        showNotice(`Could not migrate Android SharedPreferences: ${error.message}`, "error");
+      }
       for (const key of LEGACY_KEYS) {
         let raw;
         try { raw = localStorage.getItem(key); }
@@ -972,6 +987,18 @@
       });
     }
 
+    function saveThroughAndroid(name, type, bytes) {
+      if (typeof window.AndroidDownload?.saveFile !== "function") return false;
+      let binary = "";
+      for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+      }
+      if (!window.AndroidDownload.saveFile(name, type, btoa(binary))) {
+        throw new Error("Android could not save the exported file.");
+      }
+      return true;
+    }
+
     async function exportStyledWorkbook() {
       try {
         const ExcelJS = await ensureExcelJs();
@@ -984,6 +1011,10 @@
         makeSummarySheet(workbook);
         const bytes = await workbook.xlsx.writeBuffer();
         const filename = `Munshi_Manpower_${todayIso()}.xlsx`;
+        if (saveThroughAndroid(filename, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes)) {
+          showNotice(`Saved ${filename} to Downloads.`);
+          return;
+        }
         const blob = new Blob([bytes], {
           type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         });
@@ -1003,6 +1034,10 @@
 
     function downloadFile(name, type, content) {
       try {
+        if (saveThroughAndroid(name, type, new TextEncoder().encode(content))) {
+          showNotice(`Saved ${name} to Downloads.`);
+          return;
+        }
         const blob = new Blob([content], { type });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
