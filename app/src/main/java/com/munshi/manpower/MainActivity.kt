@@ -2,6 +2,7 @@ package com.munshi.manpower
 
 import android.content.Intent
 import android.net.Uri
+import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.DialogInterface
@@ -14,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -22,14 +24,16 @@ class MainActivity : AppCompatActivity() {
     private val prefsName = "munshi_manpower_prefs"
     private val keyEntries = "entries_json"
     private val keyContacts = "contacts_json"
+    private val autoBackupFileName = "munshi-auto-backup.json"
+    private val backupFileName = "munshi-backup.json"
 
     private lateinit var spTrade: Spinner
+    private lateinit var spArea: Spinner
     private lateinit var btnDate: Button
     private lateinit var btnInTime: Button
     private lateinit var btnOutTime: Button
     private lateinit var etForeman: EditText
     private lateinit var etMobile: EditText
-    private lateinit var etArea: EditText
     private lateinit var etWorkers: EditText
     private lateinit var tvCount: TextView
     private lateinit var recentEntriesContainer: LinearLayout
@@ -41,6 +45,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navEntry: Button
     private lateinit var navWhatsapp: Button
     private lateinit var navFiles: Button
+    private lateinit var btnSave: Button
+    private var editingIndex = -1
     private var pendingExportContent = ""
     private var selectedDateIso: String? = isoDate(Calendar.getInstance())
     private var selectedInTime: String? = null
@@ -62,18 +68,30 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+    private val openBackupDocument = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = result.data?.data
+            if (uri != null) {
+                restoreFromUri(uri)
+            } else {
+                toast("No backup file selected")
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         spTrade = findViewById(R.id.spTrade)
+        spArea = findViewById(R.id.spArea)
         btnDate = findViewById(R.id.btnDate)
         btnInTime = findViewById(R.id.btnInTime)
         btnOutTime = findViewById(R.id.btnOutTime)
         etForeman = findViewById(R.id.etForeman)
         etMobile = findViewById(R.id.etMobile)
-        etArea = findViewById(R.id.etArea)
         etWorkers = findViewById(R.id.etWorkers)
         tvCount = findViewById(R.id.tvCount)
         recentEntriesContainer = findViewById(R.id.recentEntriesContainer)
@@ -92,7 +110,8 @@ class MainActivity : AppCompatActivity() {
         btnDate.setOnClickListener { showDatePicker() }
         btnInTime.setOnClickListener { showTimePicker(isInTime = true) }
         btnOutTime.setOnClickListener { showTimePicker(isInTime = false) }
-        findViewById<Button>(R.id.btnSave).setOnClickListener { saveEntry() }
+        btnSave = findViewById(R.id.btnSave)
+        btnSave.setOnClickListener { saveEntry() }
         findViewById<Button>(R.id.btnShareWa).setOnClickListener { shareOnWhatsApp() }
         findViewById<Button>(R.id.btnExportTxt).setOnClickListener {
             exportFile("munshi-report.txt", "text/plain", buildReportText())
@@ -101,8 +120,10 @@ class MainActivity : AppCompatActivity() {
             exportFile("munshi-manpower.csv", "text/csv", buildCsvText())
         }
         findViewById<Button>(R.id.btnExportJson).setOnClickListener {
+            writeNamedBackup()
             exportFile("munshi-backup.json", "application/json", buildJsonText())
         }
+        findViewById<Button>(R.id.btnRestoreJson).setOnClickListener { showRestoreOptions() }
 
         navEntry.setOnClickListener { switchTab(0) }
         navWhatsapp.setOnClickListener { switchTab(1) }
@@ -229,8 +250,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupInputs() {
-        val trades = listOf("Fitter", "Electrician", "Carpenter", "Begari", "Helper", "Mason", "Welder")
+        val trades = listOf("Fitter", "Electrician", "Carpenter", "Begari", "Helper", "Bharai", "Welder")
         spTrade.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, trades)
+        val areas = listOf("", "Tower A", "Tower B", "Tower C", "Tower D")
+        spArea.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, areas)
         updateDateButton()
         updateTimeButton(isInTime = true)
         updateTimeButton(isInTime = false)
@@ -349,11 +372,161 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadEntriesArray(): JSONArray {
         val raw = getSharedPreferences(prefsName, MODE_PRIVATE).getString(keyEntries, "[]")
-        return try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        return try {
+            JSONArray(raw)
+        } catch (e: Exception) {
+            toast("Saved entries could not be read: ${e.message}")
+            JSONArray()
+        }
     }
 
-    private fun saveEntriesArray(arr: JSONArray) {
-        getSharedPreferences(prefsName, MODE_PRIVATE).edit().putString(keyEntries, arr.toString()).apply()
+    private fun saveEntriesArray(arr: JSONArray): Boolean {
+        val json = arr.toString()
+        val saved = getSharedPreferences(prefsName, MODE_PRIVATE)
+            .edit()
+            .putString(keyEntries, json)
+            .commit()
+        if (!saved) {
+            toast("Could not save entries")
+            return false
+        }
+        try {
+            File(filesDir, autoBackupFileName).writeText(cleanEntriesArray(arr).toString())
+        } catch (e: Exception) {
+            toast("Auto-backup failed: ${e.message}")
+        }
+        return true
+    }
+
+    private fun cleanEntriesArray(source: JSONArray): JSONArray {
+        val cleaned = JSONArray()
+        for (index in 0 until source.length()) {
+            val item = source.optJSONObject(index) ?: continue
+            cleaned.put(JSONObject().apply {
+                put("date", normalizeDate(item.optString("date")))
+                put("foreman", item.optString("foreman"))
+                put("mobile", item.optString("mobile"))
+                put("trade", item.optString("trade"))
+                put("area", item.optString("area"))
+                put("workers", item.optInt("workers", 0))
+                put("inTime", item.optString("inTime"))
+                put("outTime", item.optString("outTime"))
+            })
+        }
+        return cleaned
+    }
+
+    private fun writeNamedBackup() {
+        try {
+            File(filesDir, backupFileName).writeText(buildJsonText())
+        } catch (e: Exception) {
+            toast("Backup file could not be written: ${e.message}")
+        }
+    }
+
+    private fun showRestoreOptions() {
+        AlertDialog.Builder(this)
+            .setTitle("Restore Backup")
+            .setItems(arrayOf("Choose JSON file", "Restore saved backup")) { _, choice ->
+                if (choice == 0) {
+                    chooseBackupFile()
+                } else {
+                    restoreInternalBackup()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun chooseBackupFile() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/json", "text/plain"))
+        }
+        openBackupDocument.launch(intent)
+    }
+
+    private fun restoreFromUri(uri: Uri) {
+        try {
+            val json = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: throw IllegalStateException("Could not read the selected backup")
+            val entries = parseBackup(json)
+            if (entries != null) {
+                applyRestoredEntries(entries)
+            } else {
+                restoreAutoBackup()
+            }
+        } catch (e: Exception) {
+            toast("Selected backup could not be read: ${e.message}")
+            restoreAutoBackup()
+        }
+    }
+
+    private fun restoreInternalBackup() {
+        val namedBackup = File(filesDir, backupFileName)
+        if (namedBackup.isFile) {
+            try {
+                val entries = parseBackup(namedBackup.readText())
+                if (entries != null) {
+                    applyRestoredEntries(entries)
+                    return
+                }
+            } catch (e: Exception) {
+                toast("Saved backup could not be read: ${e.message}")
+            }
+        }
+        restoreAutoBackup()
+    }
+
+    private fun restoreAutoBackup() {
+        val autoBackup = File(filesDir, autoBackupFileName)
+        if (!autoBackup.isFile) {
+            toast("No backup file is available")
+            return
+        }
+        try {
+            val entries = parseBackup(autoBackup.readText())
+            if (entries != null) {
+                applyRestoredEntries(entries)
+            } else {
+                toast("Auto-backup file is invalid")
+            }
+        } catch (e: Exception) {
+            toast("Auto-backup could not be read: ${e.message}")
+        }
+    }
+
+    private fun parseBackup(json: String): JSONArray? {
+        return try {
+            val source = JSONArray(json)
+            val cleaned = JSONArray()
+            for (index in 0 until source.length()) {
+                val item = source.optJSONObject(index)
+                    ?: throw IllegalArgumentException("Invalid entry at row ${index + 1}")
+                cleaned.put(JSONObject().apply {
+                    put("date", normalizeDate(item.optString("date")))
+                    put("foreman", item.optString("foreman"))
+                    put("mobile", item.optString("mobile"))
+                    put("trade", item.optString("trade"))
+                    put("area", item.optString("area"))
+                    put("workers", item.optInt("workers", 0))
+                    put("inTime", item.optString("inTime"))
+                    put("outTime", item.optString("outTime"))
+                })
+            }
+            cleaned
+        } catch (e: Exception) {
+            toast("Backup JSON is invalid: ${e.message}")
+            null
+        }
+    }
+
+    private fun applyRestoredEntries(entries: JSONArray) {
+        if (!saveEntriesArray(entries)) return
+        resetForm()
+        renderEntries()
+        toast("Backup restored")
     }
 
     private fun saveEntry() {
@@ -369,29 +542,93 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val workers = workersStr.toIntOrNull() ?: 0
+        val workers = workersStr.toIntOrNull()
+        if (workers == null || workers < 0) {
+            toast("Workers quantity sahi enter karein")
+            return
+        }
 
         val obj = JSONObject().apply {
             put("date", date)
             put("foreman", foreman)
             put("mobile", etMobile.text.toString().trim())
             put("trade", spTrade.selectedItem.toString())
-            put("area", etArea.text.toString().trim())
+            put("area", spArea.selectedItem?.toString().orEmpty())
             put("workers", workers)
             put("inTime", selectedInTime ?: "")
             put("outTime", selectedOutTime ?: "")
         }
         val arr = loadEntriesArray()
-        arr.put(obj)
-        saveEntriesArray(arr)
+        val wasEditing = editingIndex != -1
+        if (!wasEditing) {
+            arr.put(obj)
+        } else if (editingIndex in 0 until arr.length()) {
+            arr.put(editingIndex, obj)
+        } else {
+            toast("Entry could not be found; save it again")
+            resetForm()
+            return
+        }
+        if (!saveEntriesArray(arr)) return
 
+        resetForm()
+        renderEntries()
+        toast(if (wasEditing) "Entry updated" else "Saved offline!")
+    }
+
+    private fun resetForm() {
+        editingIndex = -1
         etForeman.text.clear()
         etMobile.text.clear()
-        etArea.text.clear()
         etWorkers.text.clear()
+        spTrade.setSelection(0)
+        spArea.setSelection(0)
+        selectedDateIso = isoDate(Calendar.getInstance())
+        selectedInTime = null
+        selectedOutTime = null
+        updateDateButton()
+        updateTimeButton(isInTime = true)
+        updateTimeButton(isInTime = false)
+        btnSave.text = "Save Entry (Offline)"
+    }
 
-        renderEntries()
-        toast("Saved offline!")
+    private fun editEntry(index: Int) {
+        val entries = loadEntriesArray()
+        if (index !in 0 until entries.length()) {
+            toast("Entry could not be found")
+            return
+        }
+        val entry = entries.optJSONObject(index)
+        if (entry == null) {
+            toast("Entry data is invalid")
+            return
+        }
+        editingIndex = index
+        etForeman.setText(entry.optString("foreman"))
+        etMobile.setText(entry.optString("mobile"))
+        etWorkers.setText(entry.optInt("workers", 0).toString())
+        selectedDateIso = normalizeDate(entry.optString("date")).takeIf {
+            it.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+        }
+        updateDateButton()
+        setSpinnerSelection(spTrade, entry.optString("trade"))
+        setSpinnerSelection(spArea, entry.optString("area"))
+        selectedInTime = entry.optString("inTime").takeIf { it.isNotBlank() }
+        selectedOutTime = entry.optString("outTime").takeIf { it.isNotBlank() }
+        updateTimeButton(isInTime = true)
+        updateTimeButton(isInTime = false)
+        btnSave.text = "Update Entry"
+    }
+
+    private fun setSpinnerSelection(spinner: Spinner, value: String) {
+        val adapter = spinner.adapter ?: return
+        for (index in 0 until adapter.count) {
+            if (adapter.getItem(index)?.toString() == value) {
+                spinner.setSelection(index)
+                return
+            }
+        }
+        spinner.setSelection(0)
     }
 
     private fun renderEntries() {
@@ -450,6 +687,15 @@ class MainActivity : AppCompatActivity() {
                 confirmDeleteEntry(index, entry.optString("foreman"))
             }
         }
+        val editButton = Button(this).apply {
+            text = "Edit"
+            isAllCaps = false
+            setOnClickListener { editEntry(index) }
+        }
+        row.addView(editButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(48)
+        ))
         row.addView(deleteButton, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             dp(48)
@@ -466,7 +712,12 @@ class MainActivity : AppCompatActivity() {
                 val entries = loadEntriesArray()
                 if (index in 0 until entries.length()) {
                     entries.remove(index)
-                    saveEntriesArray(entries)
+                    if (!saveEntriesArray(entries)) return@setPositiveButton
+                    if (editingIndex == index) {
+                        resetForm()
+                    } else if (editingIndex > index) {
+                        editingIndex--
+                    }
                     renderEntries()
                     toast("Entry deleted")
                 } else {
@@ -536,23 +787,7 @@ class MainActivity : AppCompatActivity() {
         "\"${value.replace("\"", "\"\"")}\""
 
     private fun buildJsonText(): String {
-        val source = loadEntriesArray()
-        val result = JSONArray()
-        for (i in 0 until source.length()) {
-            val e = source.getJSONObject(i)
-            val entry = JSONObject().apply {
-                put("date", normalizeDate(e.optString("date")))
-                put("foreman", e.optString("foreman"))
-                put("mobile", e.optString("mobile"))
-                put("trade", e.optString("trade"))
-                put("area", e.optString("area"))
-                put("workers", e.optInt("workers", 0))
-                put("inTime", e.optString("inTime"))
-                put("outTime", e.optString("outTime"))
-            }
-            result.put(entry)
-        }
-        return result.toString(2)
+        return cleanEntriesArray(loadEntriesArray()).toString(2)
     }
 
     private fun shareOnWhatsApp() {

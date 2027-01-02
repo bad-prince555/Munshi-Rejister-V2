@@ -197,12 +197,10 @@
                                     android:textColor="@color/text_dark"
                                     android:textSize="13sp" />
 
-                                <EditText
-                                    android:id="@+id/etArea"
+                                <Spinner
+                                    android:id="@+id/spArea"
                                     android:layout_width="match_parent"
-                                    android:layout_height="46dp"
-                                    android:hint="e.g. 5th Floor"
-                                    android:inputType="text" />
+                                    android:layout_height="46dp" />
                             </LinearLayout>
                         </LinearLayout>
 
@@ -444,8 +442,18 @@
                             android:id="@+id/btnExportJson"
                             android:layout_width="match_parent"
                             android:layout_height="52dp"
+                            android:layout_marginBottom="10dp"
                             android:backgroundTint="@color/slate"
                             android:text="Save Backup (.json)"
+                            android:textAllCaps="false"
+                            android:textColor="@color/white" />
+
+                        <Button
+                            android:id="@+id/btnRestoreJson"
+                            android:layout_width="match_parent"
+                            android:layout_height="52dp"
+                            android:backgroundTint="@color/teal"
+                            android:text="Restore Backup (.json)"
                             android:textAllCaps="false"
                             android:textColor="@color/white" />
                     </LinearLayout>
