@@ -197,7 +197,7 @@ class MainActivity : AppCompatActivity() {
         val nameInput = EditText(this).apply {
             hint = "Contact name"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_PERSON_NAME
+                android.text.InputType.TYPE_TEXT_VARIATION_PERSON_NAME
         }
         val numberInput = EditText(this).apply {
             hint = "Phone number"
