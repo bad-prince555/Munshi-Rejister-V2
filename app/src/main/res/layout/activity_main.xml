@@ -452,8 +452,28 @@
                             android:id="@+id/btnRestoreJson"
                             android:layout_width="match_parent"
                             android:layout_height="52dp"
+                            android:layout_marginBottom="10dp"
                             android:backgroundTint="@color/teal"
                             android:text="Restore Backup (.json)"
+                            android:textAllCaps="false"
+                            android:textColor="@color/white" />
+
+                        <Button
+                            android:id="@+id/btnSheetSetup"
+                            android:layout_width="match_parent"
+                            android:layout_height="52dp"
+                            android:layout_marginBottom="10dp"
+                            android:backgroundTint="@color/slate"
+                            android:text="Sheet Setup / URL"
+                            android:textAllCaps="false"
+                            android:textColor="@color/white" />
+
+                        <Button
+                            android:id="@+id/btnSyncSheet"
+                            android:layout_width="match_parent"
+                            android:layout_height="52dp"
+                            android:backgroundTint="@color/primary"
+                            android:text="Sync Sheet Now"
                             android:textAllCaps="false"
                             android:textColor="@color/white" />
                     </LinearLayout>

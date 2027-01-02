@@ -7,6 +7,8 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.DialogInterface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
@@ -16,16 +18,24 @@ import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.*
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
     private val prefsName = "munshi_manpower_prefs"
     private val keyEntries = "entries_json"
     private val keyContacts = "contacts_json"
+    private val keySheetSyncUrl = "sheet_sync_url"
+    private val keyPendingSheetOps = "pending_sheet_ops"
     private val autoBackupFileName = "munshi-auto-backup.json"
     private val backupFileName = "munshi-backup.json"
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val syncExecutor = Executors.newSingleThreadExecutor()
+    private val sheetQueueLock = Any()
 
     private lateinit var spTrade: Spinner
     private lateinit var spArea: Spinner
@@ -124,6 +134,8 @@ class MainActivity : AppCompatActivity() {
             exportFile("munshi-backup.json", "application/json", buildJsonText())
         }
         findViewById<Button>(R.id.btnRestoreJson).setOnClickListener { showRestoreOptions() }
+        findViewById<Button>(R.id.btnSheetSetup).setOnClickListener { showSheetSetupDialog() }
+        findViewById<Button>(R.id.btnSyncSheet).setOnClickListener { syncSheetNow() }
 
         navEntry.setOnClickListener { switchTab(0) }
         navWhatsapp.setOnClickListener { switchTab(1) }
@@ -250,7 +262,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupInputs() {
-        val trades = listOf("Fitter", "Electrician", "Carpenter", "Begari", "Helper", "Bharai", "Welder")
+        val trades = listOf("Fitter", "Carpenter", "Begari", "Bharai", "Electrician", "Helper", "Welder")
         spTrade.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, trades)
         val areas = listOf("", "Tower A", "Tower B", "Tower C", "Tower D")
         spArea.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, areas)
@@ -381,7 +393,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveEntriesArray(arr: JSONArray): Boolean {
-        val json = arr.toString()
+        val cleanEntries = cleanEntriesArray(arr)
+        val json = cleanEntries.toString()
         val saved = getSharedPreferences(prefsName, MODE_PRIVATE)
             .edit()
             .putString(keyEntries, json)
@@ -391,11 +404,320 @@ class MainActivity : AppCompatActivity() {
             return false
         }
         try {
-            File(filesDir, autoBackupFileName).writeText(cleanEntriesArray(arr).toString())
+            File(filesDir, autoBackupFileName).writeText(json)
         } catch (e: Exception) {
             toast("Auto-backup failed: ${e.message}")
         }
+        try {
+            File(filesDir, "munshi-manpower.csv").writeText(buildCsvText(cleanEntries))
+        } catch (e: Exception) {
+            toast("CSV backup failed: ${e.message}")
+        }
         return true
+    }
+
+    private fun showSheetSetupDialog() {
+        val urlInput = EditText(this).apply {
+            hint = "https://script.google.com/macros/s/.../exec"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setText(getSharedPreferences(prefsName, MODE_PRIVATE).getString(keySheetSyncUrl, ""))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Sheet Setup / URL")
+            .setMessage("Paste your deployed Google Apps Script Web App URL.")
+            .setView(urlInput)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", null)
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val url = urlInput.text.toString().trim()
+            if (url.isNotEmpty()) {
+                val validHttpsUrl = try {
+                    URL(url).let { it.protocol == "https" && it.host.isNotBlank() }
+                } catch (_: Exception) {
+                    false
+                }
+                if (!validHttpsUrl) {
+                    toast("Enter a valid HTTPS Web App URL")
+                    return@setOnClickListener
+                }
+            }
+            val saved = getSharedPreferences(prefsName, MODE_PRIVATE)
+                .edit()
+                .putString(keySheetSyncUrl, url)
+                .commit()
+            if (saved) {
+                dialog.dismiss()
+                toast(if (url.isEmpty()) "Sheet sync URL cleared" else "Sheet sync URL saved")
+                if (url.isNotEmpty()) {
+                    syncExecutor.execute {
+                        if ((pendingSheetOps()?.length() ?: 0) > 0) {
+                            flushPendingSheetOps(url)
+                        }
+                    }
+                }
+            } else {
+                toast("Could not save Sheet URL")
+            }
+        }
+    }
+
+    private fun enqueueSheetOperation(operation: JSONObject) {
+        val queued = synchronized(sheetQueueLock) {
+            val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
+            val pending = try {
+                JSONArray(prefs.getString(keyPendingSheetOps, "[]"))
+            } catch (e: Exception) {
+                toast("Pending sync queue is invalid: ${e.message}")
+                return
+            }
+            pending.put(operation)
+            prefs.edit().putString(keyPendingSheetOps, pending.toString()).commit()
+        }
+        if (!queued) {
+            toast("Could not queue Sheet sync; local data is saved")
+            return
+        }
+        syncExecutor.execute {
+            val url = savedSheetUrl()
+            if (url.isNotEmpty()) flushPendingSheetOps(url)
+        }
+    }
+
+    private fun savedSheetUrl(): String =
+        getSharedPreferences(prefsName, MODE_PRIVATE).getString(keySheetSyncUrl, "")?.trim().orEmpty()
+
+    private fun pendingSheetOps(): JSONArray? = synchronized(sheetQueueLock) {
+        try {
+            JSONArray(
+                getSharedPreferences(prefsName, MODE_PRIVATE)
+                    .getString(keyPendingSheetOps, "[]")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun flushPendingSheetOps(url: String): Boolean {
+        while (true) {
+            val operation = synchronized(sheetQueueLock) {
+                try {
+                    val pending = JSONArray(
+                        getSharedPreferences(prefsName, MODE_PRIVATE)
+                            .getString(keyPendingSheetOps, "[]")
+                    )
+                    if (pending.length() == 0) return true
+                    pending.getJSONObject(0)
+                } catch (e: Exception) {
+                    postToast("Pending sync queue is invalid: ${e.message}")
+                    return false
+                }
+            }
+            try {
+                postSheetOperation(url, operation)
+            } catch (e: Exception) {
+                postToast("Sheet sync queued for retry: ${e.message}")
+                return false
+            }
+            val removed = synchronized(sheetQueueLock) {
+                val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
+                try {
+                    val pending = JSONArray(prefs.getString(keyPendingSheetOps, "[]"))
+                    if (pending.length() == 0) {
+                        false
+                    } else {
+                        pending.remove(0)
+                        prefs.edit().putString(keyPendingSheetOps, pending.toString()).commit()
+                    }
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            if (!removed) {
+                postToast("Sheet operation sent, but queue could not be updated")
+                return false
+            }
+        }
+    }
+
+    private fun postSheetOperation(url: String, operation: JSONObject) {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000
+            readTimeout = 20000
+            doOutput = true
+            instanceFollowRedirects = false
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            connection.outputStream.use { it.write(operation.toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            if (code !in 200..399) {
+                val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                throw IllegalStateException("HTTP $code ${detail.take(200)}")
+            }
+            if (code in 300..399) {
+                val location = connection.getHeaderField("Location").orEmpty()
+                val redirectHost = try {
+                    URL(location).host
+                } catch (_: Exception) {
+                    ""
+                }
+                if (!redirectHost.endsWith("googleusercontent.com")) {
+                    throw IllegalStateException("Unexpected HTTP redirect")
+                }
+            }
+            val response = (if (code >= 400) connection.errorStream else connection.inputStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (response.isNotBlank()) {
+                val parsed = try {
+                    org.json.JSONTokener(response).nextValue()
+                } catch (_: Exception) {
+                    null
+                }
+                if (parsed is JSONObject &&
+                    (parsed.optBoolean("success", true).not() ||
+                        parsed.optString("status").equals("error", ignoreCase = true))
+                ) {
+                    throw IllegalStateException(parsed.optString("message", "Sheet rejected operation"))
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun syncSheetNow() {
+        val url = savedSheetUrl()
+        if (url.isEmpty()) {
+            showSheetSetupDialog()
+            return
+        }
+        toast("Syncing Sheet...")
+        syncExecutor.execute {
+            if (!saveEntriesArray(loadEntriesArray())) {
+                postToast("Local data backup failed")
+                return@execute
+            }
+            if (!flushPendingSheetOps(url)) {
+                postToast("Pending changes remain queued; Sheet pull skipped")
+                return@execute
+            }
+            try {
+                val response = getSheetRows(url)
+                val rows = parseSheetRows(response)
+                if (rows == null) {
+                    postToast("Sheet returned invalid rows")
+                    return@execute
+                }
+                if (pendingSheetOps()?.length() != 0) {
+                    postToast("New offline changes remain queued; Sheet pull skipped")
+                    return@execute
+                }
+                if (saveEntriesArray(rows)) {
+                    mainHandler.post {
+                        resetForm()
+                        renderEntries()
+                        toast("Sheet synced")
+                    }
+                }
+            } catch (e: Exception) {
+                postToast("Sheet sync failed: ${e.message}")
+            }
+        }
+    }
+
+    private fun getSheetRows(url: String): String {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15000
+            readTimeout = 20000
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                throw IllegalStateException("HTTP $code ${detail.take(200)}")
+            }
+            return connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun parseSheetRows(response: String): JSONArray? {
+        return try {
+            val root = org.json.JSONTokener(response).nextValue()
+            val rawRows = when (root) {
+                is JSONArray -> root
+                is JSONObject -> root.optJSONArray("rows")
+                    ?: root.optJSONArray("entries")
+                    ?: root.optJSONArray("data")
+                    ?: return null
+                else -> return null
+            }
+            val rows = JSONArray()
+            if (rawRows.length() == 0) return rows
+            val first = rawRows.opt(0)
+            if (first is JSONArray) {
+                val headers = (0 until first.length()).map {
+                    normalizeSheetHeader(first.optString(it))
+                }
+                for (rowIndex in 1 until rawRows.length()) {
+                    val values = rawRows.optJSONArray(rowIndex) ?: return null
+                    rows.put(sheetEntryFromValues(headers, values))
+                }
+            } else {
+                for (rowIndex in 0 until rawRows.length()) {
+                    val item = rawRows.optJSONObject(rowIndex) ?: return null
+                    rows.put(sheetEntryFromObject(item))
+                }
+            }
+            rows
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun normalizeSheetHeader(value: String): String =
+        value.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+
+    private fun sheetEntryFromObject(source: JSONObject): JSONObject {
+        val headers = mutableListOf<String>()
+        val values = JSONArray()
+        val keys = source.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            headers.add(normalizeSheetHeader(key))
+            values.put(source.optString(key))
+        }
+        return sheetEntryFromValues(headers, values)
+    }
+
+    private fun sheetEntryFromValues(headers: List<String>, values: JSONArray): JSONObject {
+        val normalized = headers.mapIndexed { index, header ->
+            header to values.optString(index)
+        }.toMap()
+        fun value(vararg aliases: String): String =
+            aliases.firstNotNullOfOrNull { normalized[it] } ?: ""
+
+        return JSONObject().apply {
+            put("date", normalizeDate(value("date")))
+            put("foreman", value("foremanname", "foreman"))
+            put("mobile", value("mobile"))
+            put("trade", value("trade"))
+            put("area", value("workareafloor", "area"))
+            put("workers", value("workersquantity", "workers").toIntOrNull() ?: 0)
+            put("inTime", value("intime"))
+            put("outTime", value("outtime"))
+        }
+    }
+
+    private fun postToast(message: String) {
+        mainHandler.post { toast(message) }
     }
 
     private fun cleanEntriesArray(source: JSONArray): JSONArray {
@@ -560,9 +882,12 @@ class MainActivity : AppCompatActivity() {
         }
         val arr = loadEntriesArray()
         val wasEditing = editingIndex != -1
+        val operation = JSONObject().put("action", "upsert")
         if (!wasEditing) {
             arr.put(obj)
         } else if (editingIndex in 0 until arr.length()) {
+            val oldEntry = arr.getJSONObject(editingIndex)
+            operation.put("oldEntry", JSONObject(oldEntry.toString()))
             arr.put(editingIndex, obj)
         } else {
             toast("Entry could not be found; save it again")
@@ -571,6 +896,8 @@ class MainActivity : AppCompatActivity() {
         }
         if (!saveEntriesArray(arr)) return
 
+        operation.put("entry", obj)
+        enqueueSheetOperation(operation)
         resetForm()
         renderEntries()
         toast(if (wasEditing) "Entry updated" else "Saved offline!")
@@ -711,6 +1038,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Delete") { _, _ ->
                 val entries = loadEntriesArray()
                 if (index in 0 until entries.length()) {
+                    val deletedEntry = JSONObject(entries.getJSONObject(index).toString())
                     entries.remove(index)
                     if (!saveEntriesArray(entries)) return@setPositiveButton
                     if (editingIndex == index) {
@@ -718,6 +1046,9 @@ class MainActivity : AppCompatActivity() {
                     } else if (editingIndex > index) {
                         editingIndex--
                     }
+                    enqueueSheetOperation(JSONObject()
+                        .put("action", "delete")
+                        .put("entry", deletedEntry))
                     renderEntries()
                     toast("Entry deleted")
                 } else {
@@ -767,9 +1098,10 @@ class MainActivity : AppCompatActivity() {
         return sb.toString().trim()
     }
 
-    private fun buildCsvText(): String {
-        val arr = loadEntriesArray()
-        val sb = StringBuilder("Date,Foreman,Mobile,Trade,Area,Workers,InTime,OutTime\n")
+    private fun buildCsvText(arr: JSONArray = loadEntriesArray()): String {
+        val sb = StringBuilder(
+            "Date,Foreman Name,Mobile,Trade,Work Area / Floor,Workers / Quantity,In Time,Out Time\n"
+        )
         for (i in 0 until arr.length()) {
             val e = arr.getJSONObject(i)
             val w = e.optInt("workers", 0)
@@ -832,5 +1164,11 @@ class MainActivity : AppCompatActivity() {
         if (index == 1) tvWaPreview.text = buildReportText()
     }
 
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    private fun toast(msg: String) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        } else {
+            mainHandler.post { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+        }
+    }
 }
