@@ -201,7 +201,7 @@
         <label for="restoreFile" class="button outline wide" style="display:block;text-align:center;padding-top:10px">Restore Backup (.json)</label>
         <input id="restoreFile" type="file" accept=".json,application/json" hidden>
         <button id="saveTxt" class="button secondary wide" type="button">Save Daily Report (.txt)</button>
-        <button id="saveCsv" class="button wide" type="button">Save Excel / Sheet (.csv)</button>
+        <button id="saveCsv" class="button wide" type="button">Save Styled Excel Workbook (.xlsx)</button>
         <button id="saveJson" class="button neutral wide" type="button">Save Backup (.json)</button>
       </div>
       <div class="card">
@@ -232,7 +232,12 @@
     const FORM_CONFIG_KEY = "munshi_form_config_v1";
     const DB_NAME = "munshi_manpower_fallback";
     const DB_STORE = "app_data";
-    const CSV_HEADERS = ["Date", "Foreman Name", "Mobile", "Trade", "Work Area / Floor", "Workers / Quantity", "In Time", "Out Time", "Skill Mode", "Skilled Workers", "Unskilled Workers"];
+    const EXCELJS_CDN = "https://cdn.jsdelivr.net/npm/exceljs/dist/exceljs.min.js";
+    const WORKBOOK_THEME = {
+      background: "FF0D1117", header: "FF1E3A5F", card: "FF162231", total: "FF1F2F46",
+      border: "FF2D3A4B", call: "FF4ADE80", body: "FFE2E8F0", muted: "FF94A3B8"
+    };
+    const TRADE_OPTIONS = ["Fitter", "Carpenter", "Begari", "Bharai", "Electrician", "Mason", "Other"];
     const FORM_FIELDS = [
       ["date", "Date"], ["foreman", "Foreman Name"], ["mobile", "Mobile"], ["trade", "Trade"],
       ["area", "Work Area / Floor"], ["workers", "Workers / Quantity"], ["inTime", "In Time"],
@@ -715,13 +720,285 @@
       }
     }
 
-    function csvCell(value) { return `"${String(value ?? "").replaceAll('"', '""')}"`; }
-    function csvText() {
-      const rows = [CSV_HEADERS, ...entries.map(entry => [
-        entry.date, entry.foreman, entry.mobile, entry.trade, entry.area, entry.workers,
-        entry.inTime, entry.outTime, entry.skillMode, entry.skilled, entry.unskilled
-      ])];
-      return rows.map(row => row.map(csvCell).join(",")).join("\r\n");
+    let excelJsPromise;
+    function ensureExcelJs() {
+      if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+      if (!navigator.onLine) {
+        return Promise.reject(new Error("You are offline and ExcelJS has not loaded yet. Connect once, then retry Excel export."));
+      }
+      if (!excelJsPromise) {
+        excelJsPromise = new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = EXCELJS_CDN;
+          script.onload = () => window.ExcelJS
+            ? resolve(window.ExcelJS)
+            : reject(new Error("ExcelJS CDN loaded without the workbook library."));
+          script.onerror = () => reject(new Error("ExcelJS CDN could not be loaded. Check your connection and retry."));
+          document.head.append(script);
+        }).catch(error => {
+          excelJsPromise = null;
+          throw error;
+        });
+      }
+      return excelJsPromise;
+    }
+
+    function excelDate(value) {
+      const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : "";
+    }
+
+    function excelTime(value) {
+      const match = String(value || "").match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+      return match ? (Number(match[1]) * 60 + Number(match[2])) / 1440 : "";
+    }
+
+    function applySheetCanvas(sheet, lastRow, lastColumn) {
+      for (let rowNumber = 1; rowNumber <= lastRow; rowNumber++) {
+        const row = sheet.getRow(rowNumber);
+        for (let col = 1; col <= lastColumn; col++) {
+          const cell = row.getCell(col);
+          if (!cell.fill) {
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: WORKBOOK_THEME.background } };
+          }
+          if (!cell.font) {
+            cell.font = { name: "Aptos", size: 10, color: { argb: WORKBOOK_THEME.body } };
+          }
+          cell.border = {
+            top: { style: "thin", color: { argb: WORKBOOK_THEME.border } },
+            left: { style: "thin", color: { argb: WORKBOOK_THEME.border } },
+            bottom: { style: "thin", color: { argb: WORKBOOK_THEME.border } },
+            right: { style: "thin", color: { argb: WORKBOOK_THEME.border } }
+          };
+          if (!cell.alignment) cell.alignment = { vertical: "middle", wrapText: true };
+        }
+      }
+    }
+
+    function styleHeader(row) {
+      row.height = 30;
+      row.eachCell({ includeEmpty: true }, cell => {
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: WORKBOOK_THEME.header } };
+        cell.font = { name: "Aptos", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+        cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+      });
+    }
+
+    function makeDailyDataSheet(workbook) {
+      const sheet = workbook.addWorksheet("Daily Data Entry");
+      sheet.properties.defaultRowHeight = 22;
+      sheet.mergeCells("A1:L1");
+      sheet.getCell("A1").value = "Construction Site Manpower — Daily Data Entry";
+      sheet.mergeCells("A2:L2");
+      sheet.getCell("A2").value = "Enter daily attendance below. Use the Trade dropdown; total hours calculate from In Time and Out Time.";
+      sheet.getRow(1).height = 30;
+      sheet.getRow(2).height = 26;
+      const headers = [
+        "Date", "Foreman Name", "Contact Number", "Call", "Trade", "Skilled Workers",
+        "Unskilled Workers", "Total Workers", "Work Area / Remarks", "In Time", "Out Time", "Total Hours"
+      ];
+      sheet.addRow(headers);
+
+      entries.forEach((source, index) => {
+        const entry = normalizeEntry(source);
+        const rowNumber = index + 4;
+        const skilled = entry.skillMode === "SKILLED_UNSKILLED" ? entry.skilled : 0;
+        const unskilled = entry.skillMode === "SKILLED_UNSKILLED" ? entry.unskilled : 0;
+        const row = sheet.getRow(rowNumber);
+        row.values = [
+          excelDate(entry.date), entry.foreman, entry.mobile,
+          { formula: `IF(C${rowNumber}<>"",HYPERLINK("tel:+91"&C${rowNumber},"Call"),"")` },
+          entry.trade, skilled, unskilled,
+          entry.skillMode === "SKILLED_UNSKILLED"
+            ? { formula: `SUM(F${rowNumber}:G${rowNumber})` } : entry.workers,
+          entry.area, excelTime(entry.inTime), excelTime(entry.outTime),
+          { formula: `IF(AND(J${rowNumber}<>"",K${rowNumber}<>""),ROUND((K${rowNumber}-J${rowNumber})*24,2),"")` }
+        ];
+        row.getCell(1).numFmt = "dd-mmm-yyyy";
+        row.getCell(3).numFmt = "@";
+        row.getCell(4).font = { name: "Aptos", size: 10, bold: true, underline: true, color: { argb: WORKBOOK_THEME.call } };
+        row.getCell(6).numFmt = "#,##0";
+        row.getCell(7).numFmt = "#,##0";
+        row.getCell(8).numFmt = "#,##0";
+        row.getCell(10).numFmt = "h:mm AM/PM";
+        row.getCell(11).numFmt = "h:mm AM/PM";
+        row.getCell(12).numFmt = "0.00";
+      });
+      const endRow = Math.max(3, entries.length + 3);
+      sheet.autoFilter = { from: "A3", to: "L3" };
+      sheet.views = [{ state: "frozen", xSplit: 0, ySplit: 3, topLeftCell: "A4", showGridLines: false }];
+      sheet.dataValidations.add(`E4:E${Math.max(endRow, 500)}`, {
+        type: "list",
+        allowBlank: true,
+        formulae: [`"${TRADE_OPTIONS.join(",")}"`],
+        showErrorMessage: true,
+        errorTitle: "Invalid trade",
+        error: "Select a trade from the dropdown."
+      });
+      applySheetCanvas(sheet, Math.max(endRow, 3), 12);
+      styleHeader(sheet.getRow(3));
+      sheet.getCell("A1").fill = { type: "pattern", pattern: "solid", fgColor: { argb: WORKBOOK_THEME.header } };
+      sheet.getCell("A1").font = { name: "Aptos Display", size: 15, bold: true, color: { argb: "FFFFFFFF" } };
+      sheet.getCell("A2").font = { name: "Aptos", size: 10, color: { argb: WORKBOOK_THEME.muted } };
+      for (let rowNumber = 4; rowNumber <= endRow; rowNumber++) {
+        sheet.getCell(`D${rowNumber}`).font = { name: "Aptos", size: 10, bold: true, underline: true, color: { argb: WORKBOOK_THEME.call } };
+      }
+      [14, 24, 17, 12, 18, 17, 19, 16, 29, 13, 13, 14].forEach((width, index) => {
+        sheet.getColumn(index + 1).width = width;
+      });
+      return sheet;
+    }
+
+    function styleKpi(sheet, labelRange, valueRange, label, formula) {
+      sheet.mergeCells(labelRange);
+      sheet.mergeCells(valueRange);
+      const labelCell = sheet.getCell(labelRange.split(":")[0]);
+      const valueCell = sheet.getCell(valueRange.split(":")[0]);
+      labelCell.value = label;
+      valueCell.value = { formula };
+      valueCell.numFmt = "#,##0";
+      for (const range of [labelRange, valueRange]) {
+        sheet.getCell(range.split(":")[0]).fill = {
+          type: "pattern", pattern: "solid", fgColor: { argb: WORKBOOK_THEME.card }
+        };
+        const [start, end] = range.split(":").map(address => sheet.getCell(address));
+        for (let row = start.row; row <= end.row; row++) {
+          for (let col = start.col; col <= end.col; col++) {
+            const cell = sheet.getCell(row, col);
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: WORKBOOK_THEME.card } };
+            cell.border = {
+              top: { style: "thin", color: { argb: WORKBOOK_THEME.border } },
+              left: { style: "thin", color: { argb: WORKBOOK_THEME.border } },
+              bottom: { style: "thin", color: { argb: WORKBOOK_THEME.border } },
+              right: { style: "thin", color: { argb: WORKBOOK_THEME.border } }
+            };
+            cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+          }
+        }
+      }
+      labelCell.font = { name: "Aptos", size: 11, bold: true, color: { argb: WORKBOOK_THEME.muted } };
+      valueCell.font = { name: "Aptos Display", size: 20, bold: true, color: { argb: "FFFFFFFF" } };
+    }
+
+    function makeSummarySheet(workbook) {
+      const sheet = workbook.addWorksheet("Summary");
+      sheet.properties.defaultRowHeight = 22;
+      sheet.views = [{ showGridLines: false }];
+      sheet.mergeCells("A1:K1");
+      sheet.getCell("A1").value = "Construction Site Manpower — Summary Dashboard";
+      sheet.getRow(1).height = 32;
+      styleKpi(sheet, "A3:B3", "A4:B4", "Total Skilled Workers", "SUM('Daily Data Entry'!F4:F500)");
+      styleKpi(sheet, "C3:D3", "C4:D4", "Total Unskilled Workers", "SUM('Daily Data Entry'!G4:G500)");
+      styleKpi(sheet, "E3:F3", "E4:F4", "Grand Total Manpower", "SUM('Daily Data Entry'!H4:H500)");
+
+      sheet.getRow(6).values = ["Trade", "Skilled", "Unskilled", "Grand Total"];
+      styleHeader(sheet.getRow(6));
+      TRADE_OPTIONS.forEach((trade, index) => {
+        const rowNumber = index + 7;
+        sheet.getCell(`A${rowNumber}`).value = trade;
+        sheet.getCell(`B${rowNumber}`).value = { formula: `SUMIFS('Daily Data Entry'!$F$4:$F$500,'Daily Data Entry'!$E$4:$E$500,A${rowNumber})` };
+        sheet.getCell(`C${rowNumber}`).value = { formula: `SUMIFS('Daily Data Entry'!$G$4:$G$500,'Daily Data Entry'!$E$4:$E$500,A${rowNumber})` };
+        sheet.getCell(`D${rowNumber}`).value = { formula: `SUMIFS('Daily Data Entry'!$H$4:$H$500,'Daily Data Entry'!$E$4:$E$500,A${rowNumber})` };
+        ["B", "C", "D"].forEach(col => { sheet.getCell(`${col}${rowNumber}`).numFmt = "#,##0"; });
+      });
+      sheet.getRow(14).values = [
+        "Total",
+        { formula: "SUM(B7:B13)" },
+        { formula: "SUM(C7:C13)" },
+        { formula: "SUM(D7:D13)" }
+      ];
+      styleTotalRow(sheet.getRow(14));
+      ["B14", "C14", "D14"].forEach(address => { sheet.getCell(address).numFmt = "#,##0"; });
+
+      sheet.getCell("F6").value = "Foreman-wise Summary";
+      sheet.mergeCells("F6:I6");
+      sheet.getCell("F6").fill = { type: "pattern", pattern: "solid", fgColor: { argb: WORKBOOK_THEME.header } };
+      sheet.getCell("F6").font = { name: "Aptos", size: 12, bold: true, color: { argb: "FFFFFFFF" } };
+      sheet.getRow(7).getCell(6).value = "Foreman Name";
+      sheet.getRow(7).getCell(7).value = "Skilled";
+      sheet.getRow(7).getCell(8).value = "Unskilled";
+      sheet.getRow(7).getCell(9).value = "Grand Total";
+      ["F7", "G7", "H7", "I7"].forEach(address => {
+        const cell = sheet.getCell(address);
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: WORKBOOK_THEME.header } };
+        cell.font = { name: "Aptos", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+        cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+      });
+      const foremen = [...new Set(entries.map(entry => entry.foreman).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      foremen.forEach((foreman, index) => {
+        const rowNumber = index + 8;
+        sheet.getCell(`F${rowNumber}`).value = foreman;
+        sheet.getCell(`G${rowNumber}`).value = { formula: `SUMIFS('Daily Data Entry'!$F$4:$F$500,'Daily Data Entry'!$B$4:$B$500,F${rowNumber})` };
+        sheet.getCell(`H${rowNumber}`).value = { formula: `SUMIFS('Daily Data Entry'!$G$4:$G$500,'Daily Data Entry'!$B$4:$B$500,F${rowNumber})` };
+        sheet.getCell(`I${rowNumber}`).value = { formula: `SUMIFS('Daily Data Entry'!$H$4:$H$500,'Daily Data Entry'!$B$4:$B$500,F${rowNumber})` };
+        ["G", "H", "I"].forEach(col => { sheet.getCell(`${col}${rowNumber}`).numFmt = "#,##0"; });
+      });
+      const foremanTotalRow = Math.max(8, foremen.length + 8);
+      sheet.getCell(`F${foremanTotalRow}`).value = "Total";
+      if (foremen.length) {
+        ["G", "H", "I"].forEach(col => {
+          sheet.getCell(`${col}${foremanTotalRow}`).value = { formula: `SUM(${col}8:${col}${foremanTotalRow - 1})` };
+        });
+      } else {
+        sheet.getCell(`G${foremanTotalRow}`).value = { formula: "SUM('Daily Data Entry'!F4:F500)" };
+        sheet.getCell(`H${foremanTotalRow}`).value = { formula: "SUM('Daily Data Entry'!G4:G500)" };
+        sheet.getCell(`I${foremanTotalRow}`).value = { formula: "SUM('Daily Data Entry'!H4:H500)" };
+      }
+      styleTotalRow(sheet.getRow(foremanTotalRow));
+      ["G", "H", "I"].forEach(col => { sheet.getCell(`${col}${foremanTotalRow}`).numFmt = "#,##0"; });
+
+      const tipRow = Math.max(18, foremanTotalRow + 3);
+      sheet.mergeCells(`A${tipRow}:I${tipRow + 1}`);
+      sheet.getCell(`A${tipRow}`).value = "Quick Tip: Use the filter dropdowns on the Daily Data Entry tab to filter by date, trade, or foreman.";
+      sheet.getCell(`A${tipRow}`).fill = { type: "pattern", pattern: "solid", fgColor: { argb: WORKBOOK_THEME.card } };
+      sheet.getCell(`A${tipRow}`).font = { name: "Aptos", size: 11, italic: true, color: { argb: WORKBOOK_THEME.muted } };
+      sheet.getCell(`A${tipRow}`).alignment = { vertical: "middle", wrapText: true };
+
+      applySheetCanvas(sheet, tipRow + 1, 11);
+      sheet.getCell("A1").fill = { type: "pattern", pattern: "solid", fgColor: { argb: WORKBOOK_THEME.header } };
+      sheet.getCell("A1").font = { name: "Aptos Display", size: 15, bold: true, color: { argb: "FFFFFFFF" } };
+      sheet.getRow(3).height = 28;
+      sheet.getRow(4).height = 38;
+      [22, 18, 18, 18, 4, 25, 16, 16, 18, 4, 18].forEach((width, index) => {
+        sheet.getColumn(index + 1).width = width;
+      });
+      return sheet;
+    }
+
+    function styleTotalRow(row) {
+      row.eachCell({ includeEmpty: true }, cell => {
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: WORKBOOK_THEME.total } };
+        cell.font = { name: "Aptos", size: 10, bold: true, color: { argb: WORKBOOK_THEME.body } };
+      });
+    }
+
+    async function exportStyledWorkbook() {
+      try {
+        const ExcelJS = await ensureExcelJs();
+        const workbook = new ExcelJS.Workbook();
+        workbook.creator = "Munshi Manpower App";
+        workbook.subject = "Construction Site Manpower";
+        workbook.created = new Date();
+        workbook.calcProperties = { ...(workbook.calcProperties || {}), fullCalcOnLoad: true };
+        makeDailyDataSheet(workbook);
+        makeSummarySheet(workbook);
+        const bytes = await workbook.xlsx.writeBuffer();
+        const filename = `Munshi_Manpower_${todayIso()}.xlsx`;
+        const blob = new Blob([bytes], {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showNotice(`Downloaded ${filename}.`);
+      } catch (error) {
+        showNotice(`Excel export failed: ${error.message}`, "error");
+      }
     }
 
     function downloadFile(name, type, content) {
@@ -929,7 +1206,7 @@
     $("scanLegacy").addEventListener("click", scanLegacy);
     $("restoreFile").addEventListener("change", event => restoreBackup(event.target.files?.[0]));
     $("saveTxt").addEventListener("click", () => downloadFile("munshi-report.txt", "text/plain;charset=utf-8", reportText()));
-    $("saveCsv").addEventListener("click", () => downloadFile("munshi-manpower.csv", "text/csv;charset=utf-8", csvText()));
+    $("saveCsv").addEventListener("click", exportStyledWorkbook);
     $("saveJson").addEventListener("click", () => downloadFile("munshi-backup.json", "application/json;charset=utf-8", JSON.stringify(entries, null, 2)));
     $("saveFormConfig").addEventListener("click", saveFormConfig);
     $("syncFormQueue").addEventListener("click", syncFormQueue);
