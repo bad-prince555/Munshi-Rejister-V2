@@ -1,0 +1,948 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b57d0">
+  <title>Munshi Manpower App v10</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --blue: #0b57d0;
+      --teal: #176b63;
+      --ink: #1f2937;
+      --muted: #657184;
+      --page: #f3f5f8;
+      --line: #dce2e9;
+      --white: #fff;
+      --danger: #b42318;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--ink);
+      font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--blue);
+      color: var(--white);
+      padding: 14px 16px;
+      font-size: 18px;
+      font-weight: 700;
+      box-shadow: 0 2px 8px #0002;
+    }
+    main { max-width: 760px; margin: auto; padding: 14px 14px 88px; }
+    .card {
+      background: var(--white);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 2px 10px #172b4d12;
+    }
+    h2 { color: var(--blue); margin: 0 0 14px; font-size: 19px; }
+    h3 { margin: 0 0 6px; font-size: 17px; }
+    label { display: block; margin: 10px 0 4px; font-size: 14px; font-weight: 600; }
+    input, select, textarea, button {
+      font: inherit;
+      min-height: 46px;
+      border-radius: 9px;
+    }
+    input, select, textarea {
+      width: 100%;
+      border: 1px solid var(--line);
+      background: var(--white);
+      color: var(--ink);
+      padding: 10px 12px;
+    }
+    input:focus, select:focus, textarea:focus { outline: 2px solid #0b57d044; border-color: var(--blue); }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
+    .button {
+      border: 0;
+      padding: 10px 14px;
+      background: var(--blue);
+      color: var(--white);
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .button.secondary { background: var(--teal); }
+    .button.neutral { background: #46505e; }
+    .button.danger { background: var(--danger); }
+    .button.outline { color: var(--blue); background: #eef4ff; border: 1px solid #b9cdf5; }
+    .button:disabled { opacity: .55; cursor: default; }
+    .wide { width: 100%; margin-top: 12px; }
+    .hint { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+    .hidden { display: none !important; }
+    .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+    .kpi { padding: 12px 8px; text-align: center; background: var(--white); border-radius: 12px; box-shadow: 0 2px 8px #172b4d10; }
+    .kpi strong { display: block; color: var(--blue); font-size: 22px; }
+    .kpi span { color: var(--muted); font-size: 12px; }
+    .entry { border-top: 1px solid var(--line); padding: 12px 0; }
+    .entry:first-child { border-top: 0; }
+    .entry p { margin: 4px 0; overflow-wrap: anywhere; }
+    .entry-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .entry-actions .button { min-height: 42px; }
+    .report { white-space: pre-wrap; overflow-wrap: anywhere; background: #f8fafc; padding: 12px; border-radius: 8px; }
+    .notice { display: none; margin-bottom: 12px; padding: 11px 12px; border-radius: 9px; }
+    .notice.error { display: block; color: #7a271a; background: #fef3f2; border: 1px solid #fecdca; }
+    .notice.info { display: block; color: #174ea6; background: #eff6ff; border: 1px solid #bfdbfe; }
+    .empty { color: var(--muted); padding: 8px 0; }
+    details summary { min-height: 44px; padding: 10px 0; color: var(--blue); font-weight: 700; cursor: pointer; }
+    .config-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(140px, 1.2fr); gap: 8px; align-items: center; margin: 8px 0; }
+    .config-row label { margin: 0; }
+    .config-row input { min-height: 40px; }
+    nav {
+      position: fixed;
+      z-index: 3;
+      bottom: 0;
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+      background: var(--white);
+      box-shadow: 0 -2px 10px #0002;
+    }
+    nav button { border: 0; background: transparent; color: var(--muted); font-weight: 600; min-height: 48px; }
+    nav button.active { color: var(--blue); background: #eef4ff; }
+    .tab[hidden] { display: none; }
+    @media (max-width: 460px) {
+      main { padding-inline: 10px; }
+      .card { padding: 14px; }
+      .grid { gap: 0 7px; }
+      .entry-actions .button { flex: 1 1 28%; padding-inline: 8px; }
+      .config-row { grid-template-columns: 1fr; gap: 3px; }
+    }
+  </style>
+</head>
+<body>
+  <header>Munshi Manpower App <small style="font-size:11px;font-weight:600;opacity:.85">OFFLINE READY</small></header>
+  <main>
+    <div id="notice" class="notice" role="status" aria-live="polite"></div>
+    <section id="entryTab" class="tab">
+      <div class="card">
+        <h2>Daily Attendance Entry</h2>
+        <div class="grid">
+          <div>
+            <label for="entryDate">Date</label>
+            <input id="entryDate" type="date" required>
+          </div>
+          <div>
+            <label for="foreman">Foreman Name *</label>
+            <input id="foreman" type="text" autocomplete="name" placeholder="Foreman name" required>
+          </div>
+          <div>
+            <label for="mobile">Mobile (10-digit optional)</label>
+            <input id="mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210">
+          </div>
+          <div>
+            <label for="trade">Work Trade</label>
+            <select id="trade">
+              <option>Bharai</option><option>Fitter</option><option>Carpenter</option>
+              <option>Begari</option><option>Electrician</option><option>Other</option>
+            </select>
+          </div>
+        </div>
+        <label for="area">Work Area / Floor</label>
+        <input id="area" type="text" placeholder="Work area or floor">
+        <label for="skillMode">Skill Mode (Optional)</label>
+        <select id="skillMode">
+          <option value="NONE">None (Only Trade + Total Workers)</option>
+          <option value="SKILLED_UNSKILLED">Skilled / Unskilled Breakdown</option>
+        </select>
+        <div id="totalWorkerField">
+          <label for="workerTotal">Worker Quantity (Total) *</label>
+          <input id="workerTotal" type="number" inputmode="numeric" min="0" step="1" placeholder="e.g. 15">
+        </div>
+        <div id="splitWorkerFields" class="grid hidden">
+          <div>
+            <label for="skilledWorkers">Skilled Workers</label>
+            <input id="skilledWorkers" type="number" inputmode="numeric" min="0" step="1" value="0">
+          </div>
+          <div>
+            <label for="unskilledWorkers">Unskilled Workers</label>
+            <input id="unskilledWorkers" type="number" inputmode="numeric" min="0" step="1" value="0">
+          </div>
+          <p class="hint" style="grid-column:1/-1">Calculated total: <strong id="calculatedTotal">0</strong></p>
+        </div>
+        <div class="grid">
+          <div><label for="inTime">In Time (optional)</label><input id="inTime" type="time"></div>
+          <div><label for="outTime">Out Time (optional)</label><input id="outTime" type="time"></div>
+        </div>
+        <button id="saveEntry" class="button wide" type="button">Save Entry (Offline)</button>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><strong id="grandTotal">0</strong><span>Grand Total</span></div>
+        <div class="kpi"><strong id="skilledTotal">0</strong><span>Skilled</span></div>
+        <div class="kpi"><strong id="unskilledTotal">0</strong><span>Unskilled</span></div>
+      </div>
+      <div class="card">
+        <h2>Recent Entries <span id="entryCount" style="float:right;color:var(--muted);font-size:13px;font-weight:500"></span></h2>
+        <div id="recentEntries" class="empty">No entries yet.</div>
+      </div>
+    </section>
+
+    <section id="whatsappTab" class="tab" hidden>
+      <div class="card">
+        <h2>WhatsApp Daily Report</h2>
+        <div id="reportPreview" class="report"></div>
+        <button id="shareWhatsApp" class="button secondary wide" type="button">Share on WhatsApp</button>
+        <button id="copyReport" class="button outline wide" type="button">Copy Report</button>
+      </div>
+    </section>
+
+    <section id="filesTab" class="tab" hidden>
+      <div class="card">
+        <h2>Backup &amp; Export</h2>
+        <button id="scanLegacy" class="button neutral wide" type="button">Scan Old Storage Keys</button>
+        <label for="restoreFile" class="button outline wide" style="display:block;text-align:center;padding-top:10px">Restore Backup (.json)</label>
+        <input id="restoreFile" type="file" accept=".json,application/json" hidden>
+        <button id="saveTxt" class="button secondary wide" type="button">Save Daily Report (.txt)</button>
+        <button id="saveCsv" class="button wide" type="button">Save Excel / Sheet (.csv)</button>
+        <button id="saveJson" class="button neutral wide" type="button">Save Backup (.json)</button>
+      </div>
+      <div class="card">
+        <details>
+          <summary>Optional Google Form Sync / FORM_CONFIG</summary>
+          <p class="hint">Paste the published Google Form URL ending in <code>/formResponse</code>, then map the form entry IDs. Values are queued locally if sending cannot be attempted.</p>
+          <label for="formActionUrl">Form action URL</label>
+          <input id="formActionUrl" type="url" placeholder="https://docs.google.com/forms/d/e/.../formResponse">
+          <div id="formConfigFields"></div>
+          <button id="saveFormConfig" class="button outline wide" type="button">Save FORM_CONFIG</button>
+          <button id="syncFormQueue" class="button secondary wide" type="button">Sync Pending Queue</button>
+          <p id="queueCount" class="hint">Pending: 0</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <nav aria-label="Main navigation">
+    <button class="active" data-tab="entryTab" type="button">Entry</button>
+    <button data-tab="whatsappTab" type="button">WhatsApp</button>
+    <button data-tab="filesTab" type="button">Files</button>
+  </nav>
+
+  <script>
+    "use strict";
+    const ENTRY_KEY = "munshi_manpower_v10";
+    const LEGACY_KEYS = ["munshi_manpower_v9", "munshi_manpower_v8", "munshi_manpower_v7", "munshi_manpower_v6"];
+    const FORM_QUEUE_KEY = "munshi_form_queue_v1";
+    const FORM_CONFIG_KEY = "munshi_form_config_v1";
+    const DB_NAME = "munshi_manpower_fallback";
+    const DB_STORE = "app_data";
+    const CSV_HEADERS = ["Date", "Foreman Name", "Mobile", "Trade", "Work Area / Floor", "Workers / Quantity", "In Time", "Out Time", "Skill Mode", "Skilled Workers", "Unskilled Workers"];
+    const FORM_FIELDS = [
+      ["date", "Date"], ["foreman", "Foreman Name"], ["mobile", "Mobile"], ["trade", "Trade"],
+      ["area", "Work Area / Floor"], ["workers", "Workers / Quantity"], ["inTime", "In Time"],
+      ["outTime", "Out Time"], ["skillMode", "Skill Mode"], ["skilled", "Skilled Workers"],
+      ["unskilled", "Unskilled Workers"]
+    ];
+    let entries = [];
+    let editingId = null;
+    let databasePromise;
+    let storageBlocked = false;
+
+    const $ = id => document.getElementById(id);
+    const showNotice = (message, kind = "info") => {
+      const notice = $("notice");
+      notice.textContent = message;
+      notice.className = `notice ${kind}`;
+    };
+    const clearNotice = () => { $("notice").className = "notice"; };
+    const makeId = () => globalThis.crypto?.randomUUID
+      ? globalThis.crypto.randomUUID()
+      : `entry-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const todayIso = () => {
+      const date = new Date();
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    };
+    const normalizeDate = value => {
+      const text = String(value || "");
+      if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+      const match = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      return match
+        ? `${match[3]}-${match[2].padStart(2, "0")}-${match[1].padStart(2, "0")}`
+        : text;
+    };
+    const num = value => {
+      const parsed = Number.parseInt(value, 10);
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+    };
+
+    function openDatabase() {
+      if (!("indexedDB" in window)) return Promise.reject(new Error("IndexedDB is unavailable"));
+      if (databasePromise) return databasePromise;
+      databasePromise = new Promise((resolve, reject) => {
+        const request = indexedDB.open(DB_NAME, 1);
+        request.onupgradeneeded = () => {
+          if (!request.result.objectStoreNames.contains(DB_STORE)) {
+            request.result.createObjectStore(DB_STORE);
+          }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error("Could not open IndexedDB"));
+      });
+      return databasePromise;
+    }
+
+    async function readIndexed(key) {
+      const db = await openDatabase();
+      return new Promise((resolve, reject) => {
+        const request = db.transaction(DB_STORE, "readonly").objectStore(DB_STORE).get(key);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error("IndexedDB read failed"));
+      });
+    }
+
+    async function writeIndexed(key, value) {
+      const db = await openDatabase();
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction(DB_STORE, "readwrite");
+        transaction.objectStore(DB_STORE).put(value, key);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error || new Error("IndexedDB write failed"));
+        transaction.onabort = () => reject(transaction.error || new Error("IndexedDB write aborted"));
+      });
+    }
+
+    function parseEntryList(raw, sourceName) {
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch (error) {
+        throw new Error(`${sourceName} contains invalid JSON: ${error.message}`);
+      }
+      if (Array.isArray(parsed)) return parsed;
+      if (parsed && typeof parsed === "object") {
+        for (const key of ["entries", "data", "records", "items"]) {
+          if (Array.isArray(parsed[key])) return parsed[key];
+        }
+      }
+      throw new Error(`${sourceName} must contain an entries array`);
+    }
+
+    function normalizeEntry(source) {
+      const item = source && typeof source === "object" ? source : {};
+      const mode = item.skillMode === "SKILLED_UNSKILLED" || item.mode === "SKILLED_UNSKILLED"
+        ? "SKILLED_UNSKILLED" : "NONE";
+      const skilled = num(item.skilled ?? item.skilledWorkers);
+      const unskilled = num(item.unskilled ?? item.unskilledWorkers);
+      const workerValue = item.workers ?? item.totalWorkers ?? item.quantity ?? item.workerQuantity;
+      const workers = mode === "SKILLED_UNSKILLED" && workerValue == null
+        ? skilled + unskilled : num(workerValue);
+      return {
+        id: String(item.id || makeId()),
+        date: normalizeDate(item.date || todayIso()),
+        foreman: String(item.foreman ?? item.foremanName ?? "").trim(),
+        mobile: String(item.mobile ?? item.phone ?? "").trim(),
+        trade: String(item.trade ?? item.workTrade ?? "Bharai"),
+        area: String(item.area ?? item.workArea ?? item.floor ?? "").trim(),
+        workers,
+        inTime: String(item.inTime ?? item.in_time ?? ""),
+        outTime: String(item.outTime ?? item.out_time ?? ""),
+        skillMode: mode,
+        skilled: mode === "SKILLED_UNSKILLED" ? skilled : 0,
+        unskilled: mode === "SKILLED_UNSKILLED" ? unskilled : 0
+      };
+    }
+
+    async function persistEntries() {
+      const data = JSON.stringify(entries.map(normalizeEntry));
+      let localError = null;
+      try {
+        localStorage.setItem(ENTRY_KEY, data);
+        storageBlocked = false;
+      } catch (error) {
+        localError = error;
+      }
+      try {
+        await writeIndexed(ENTRY_KEY, data);
+        storageBlocked = false;
+      } catch (error) {
+        if (localError) {
+          storageBlocked = true;
+          showNotice(`Could not save entries to localStorage or IndexedDB: ${error.message}`, "error");
+          return false;
+        }
+        showNotice(`Entries saved locally, but IndexedDB backup failed: ${error.message}`, "error");
+      }
+      if (localError) {
+        showNotice("WebView localStorage is unavailable; entries were saved to IndexedDB fallback.", "info");
+      }
+      return true;
+    }
+
+    async function migrateLegacyKeys() {
+      let migrated = 0;
+      const presentIds = new Set(entries.map(entry => entry.id));
+      for (const key of LEGACY_KEYS) {
+        let raw;
+        try { raw = localStorage.getItem(key); }
+        catch (error) {
+          showNotice(`Could not scan ${key}: ${error.message}`, "error");
+          continue;
+        }
+        if (!raw) continue;
+        try {
+          const legacy = parseEntryList(raw, key).map((item, index) =>
+            normalizeEntry({ ...item, id: item?.id || `${key}-${index}` })
+          );
+          for (const entry of legacy) {
+            if (!presentIds.has(entry.id)) {
+              entries.push(entry);
+              presentIds.add(entry.id);
+              migrated++;
+            }
+          }
+        } catch (error) {
+          showNotice(`${error.message}; legacy data was left untouched.`, "error");
+        }
+      }
+      if (migrated) {
+        if (storageBlocked) {
+          showNotice("Legacy entries were found, but v10 storage is invalid and no recovery copy is available. Restore a backup before saving.", "error");
+        } else if (await persistEntries()) {
+          showNotice(`Migrated ${migrated} old entr${migrated === 1 ? "y" : "ies"} without replacing existing v10 entries.`);
+        }
+      }
+      return migrated;
+    }
+
+    async function initializeStorage() {
+      let localRaw = null;
+      let localReadFailed = false;
+      try { localRaw = localStorage.getItem(ENTRY_KEY); }
+      catch (error) {
+        localReadFailed = true;
+        showNotice(`WebView localStorage could not be read: ${error.message}`, "error");
+      }
+
+      let loaded = false;
+      let invalidPrimary = false;
+      if (localRaw !== null) {
+        try {
+          entries = parseEntryList(localRaw, ENTRY_KEY).map(normalizeEntry);
+          loaded = true;
+        } catch (error) {
+          invalidPrimary = true;
+          showNotice(`${error.message}; trying the IndexedDB recovery copy.`, "error");
+        }
+      }
+      if (!loaded) {
+        try {
+          const fallback = await readIndexed(ENTRY_KEY);
+          if (typeof fallback === "string") {
+            entries = parseEntryList(fallback, "IndexedDB backup").map(normalizeEntry);
+            loaded = true;
+            storageBlocked = false;
+            showNotice("Entries recovered from the IndexedDB backup.", "info");
+          }
+        } catch (error) {
+          if (localRaw === null || invalidPrimary || localReadFailed) {
+            showNotice(`IndexedDB recovery unavailable: ${error.message}`, "error");
+          }
+        }
+      }
+      if (!loaded) entries = [];
+      if (!loaded && (invalidPrimary || localReadFailed)) storageBlocked = true;
+      await migrateLegacyKeys();
+      if (!storageBlocked) await persistEntries();
+      renderAll();
+      loadFormConfig();
+    }
+
+    function selectTab(tabId, button) {
+      document.querySelectorAll(".tab").forEach(tab => { tab.hidden = tab.id !== tabId; });
+      document.querySelectorAll("nav button").forEach(navButton => navButton.classList.toggle("active", navButton === button));
+      if (tabId === "whatsappTab") renderReport();
+    }
+
+    function updateSkillFields() {
+      const split = $("skillMode").value === "SKILLED_UNSKILLED";
+      $("splitWorkerFields").classList.toggle("hidden", !split);
+      $("totalWorkerField").classList.toggle("hidden", split);
+      $("workerTotal").required = !split;
+      $("skilledWorkers").required = split;
+      $("unskilledWorkers").required = split;
+      updateCalculatedTotal();
+    }
+
+    function updateCalculatedTotal() {
+      $("calculatedTotal").textContent =
+        num($("skilledWorkers").value) + num($("unskilledWorkers").value);
+    }
+
+    function currentFormEntry() {
+      const mode = $("skillMode").value;
+      const skilled = num($("skilledWorkers").value);
+      const unskilled = num($("unskilledWorkers").value);
+      const mobile = $("mobile").value.trim();
+      if (mobile && !/^\d{10}$/.test(mobile)) throw new Error("Mobile number should have exactly 10 digits.");
+      const workers = mode === "SKILLED_UNSKILLED"
+        ? skilled + unskilled
+        : Number.parseInt($("workerTotal").value, 10);
+      if (!Number.isInteger(workers) || workers < 0) throw new Error("Enter a valid worker quantity.");
+      return normalizeEntry({
+        id: editingId || makeId(),
+        date: $("entryDate").value,
+        foreman: $("foreman").value,
+        mobile,
+        trade: $("trade").value,
+        area: $("area").value,
+        workers,
+        inTime: $("inTime").value,
+        outTime: $("outTime").value,
+        skillMode: mode,
+        skilled,
+        unskilled
+      });
+    }
+
+    function formSyncValues(entry) {
+      return {
+        date: entry.date, foreman: entry.foreman, mobile: entry.mobile, trade: entry.trade,
+        area: entry.area, workers: String(entry.workers), inTime: entry.inTime, outTime: entry.outTime,
+        skillMode: entry.skillMode, skilled: String(entry.skilled), unskilled: String(entry.unskilled)
+      };
+    }
+
+    async function saveEntry() {
+      clearNotice();
+      try {
+        const entry = currentFormEntry();
+        if (!entry.date) throw new Error("Choose a date.");
+        if (!entry.foreman) throw new Error("Foreman name is required.");
+        const index = editingId ? entries.findIndex(item => item.id === editingId) : -1;
+        if (editingId && index < 0) {
+          editingId = null;
+          throw new Error("The entry being edited no longer exists. Please try again.");
+        }
+        if (index >= 0) entries[index] = entry;
+        else entries.unshift(entry);
+        if (!await persistEntries()) return;
+        resetForm();
+        renderAll();
+        enqueueFormSubmission(entry);
+        showNotice(index >= 0 ? "Entry updated offline-first." : "Entry saved offline-first.");
+      } catch (error) {
+        showNotice(error.message, "error");
+      }
+    }
+
+    function resetForm() {
+      editingId = null;
+      $("entryDate").value = todayIso();
+      $("foreman").value = "";
+      $("mobile").value = "";
+      $("trade").selectedIndex = 0;
+      $("area").value = "";
+      $("skillMode").value = "NONE";
+      $("workerTotal").value = "";
+      $("skilledWorkers").value = "0";
+      $("unskilledWorkers").value = "0";
+      $("inTime").value = "";
+      $("outTime").value = "";
+      $("saveEntry").textContent = "Save Entry (Offline)";
+      updateSkillFields();
+    }
+
+    function editEntry(id) {
+      const entry = entries.find(item => item.id === id);
+      if (!entry) {
+        showNotice("Entry not found; refresh and try again.", "error");
+        return;
+      }
+      editingId = id;
+      $("entryDate").value = entry.date;
+      $("foreman").value = entry.foreman;
+      $("mobile").value = entry.mobile;
+      $("trade").value = entry.trade;
+      $("area").value = entry.area;
+      $("skillMode").value = entry.skillMode;
+      $("workerTotal").value = entry.skillMode === "NONE" ? entry.workers : "";
+      $("skilledWorkers").value = String(entry.skilled);
+      $("unskilledWorkers").value = String(entry.unskilled);
+      $("inTime").value = entry.inTime;
+      $("outTime").value = entry.outTime;
+      $("saveEntry").textContent = "Update Entry";
+      updateSkillFields();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    async function deleteEntry(id) {
+      const entry = entries.find(item => item.id === id);
+      if (!entry || !window.confirm(`Delete the entry for ${entry.foreman}?`)) return;
+      entries = entries.filter(item => item.id !== id);
+      if (editingId === id) resetForm();
+      if (!await persistEntries()) return;
+      renderAll();
+      showNotice("Entry deleted.");
+    }
+
+    function formatClock(value) {
+      if (!value) return "";
+      const [hour, minute] = value.split(":").map(Number);
+      const suffix = hour >= 12 ? "PM" : "AM";
+      return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${suffix}`;
+    }
+
+    function renderEntries() {
+      const host = $("recentEntries");
+      $("entryCount").textContent = `${entries.length} entr${entries.length === 1 ? "y" : "ies"}`;
+      if (!entries.length) {
+        host.className = "empty";
+        host.textContent = "No entries yet.";
+        return;
+      }
+      host.className = "";
+      host.replaceChildren();
+      for (const entry of entries) {
+        const card = document.createElement("article");
+        card.className = "entry";
+        const title = document.createElement("h3");
+        title.textContent = entry.skillMode === "SKILLED_UNSKILLED"
+          ? `${entry.foreman} • ${entry.trade} ${entry.workers} (Skilled: ${entry.skilled}, Unskilled: ${entry.unskilled})`
+          : `${entry.foreman} • ${entry.trade} ${entry.workers}`;
+        card.append(title);
+        const meta = document.createElement("p");
+        meta.textContent = `${entry.date}${entry.area ? ` • ${entry.area}` : ""}${entry.inTime || entry.outTime ? ` • ${formatClock(entry.inTime) || "-"} - ${formatClock(entry.outTime) || "-"}` : ""}`;
+        card.append(meta);
+        if (entry.mobile) {
+          const call = document.createElement("a");
+          call.href = `tel:+91${entry.mobile.slice(-10)}`;
+          call.textContent = `Call ${entry.mobile}`;
+          card.append(call);
+        }
+        const actions = document.createElement("div");
+        actions.className = "entry-actions";
+        actions.append(
+          actionButton("Edit", "outline", () => editEntry(entry.id)),
+          actionButton("Delete", "danger", () => deleteEntry(entry.id)),
+          actionButton("Copy", "neutral", () => copyText(entrySummary(entry)))
+        );
+        card.append(actions);
+        host.append(card);
+      }
+    }
+
+    function actionButton(label, kind, callback) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `button ${kind}`;
+      button.textContent = label;
+      button.addEventListener("click", callback);
+      return button;
+    }
+
+    function entrySummary(entry) {
+      const base = `${entry.foreman} • ${entry.trade} ${entry.workers}`;
+      return entry.skillMode === "SKILLED_UNSKILLED"
+        ? `${base} (Skilled: ${entry.skilled}, Unskilled: ${entry.unskilled})`
+        : base;
+    }
+
+    async function copyText(text) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
+        else {
+          const area = document.createElement("textarea");
+          area.value = text;
+          area.style.position = "fixed";
+          area.style.opacity = "0";
+          document.body.append(area);
+          area.select();
+          if (!document.execCommand("copy")) throw new Error("Clipboard copy was blocked");
+          area.remove();
+        }
+        showNotice("Copied to clipboard.");
+      } catch (error) {
+        showNotice(`Could not copy: ${error.message}`, "error");
+      }
+    }
+
+    function entriesForDate(date) {
+      return entries.filter(entry => entry.date === date);
+    }
+
+    function reportText() {
+      const date = $("entryDate").value || todayIso();
+      const daily = entriesForDate(date);
+      let total = 0, skilled = 0, unskilled = 0;
+      let hasBreakdown = false;
+      const lines = ["*Daily Manpower Report*", `Date: ${date}`, ""];
+      for (const entry of daily) {
+        total += entry.workers;
+        if (entry.skillMode === "SKILLED_UNSKILLED") {
+          hasBreakdown = true;
+          skilled += entry.skilled;
+          unskilled += entry.unskilled;
+          lines.push(`- ${entry.trade} ${entry.workers} (Skilled: ${entry.skilled}, Unskilled: ${entry.unskilled})`);
+        } else {
+          lines.push(`- ${entry.trade} ${entry.workers}`);
+        }
+      }
+      if (!daily.length) lines.push("No entries for this date.");
+      lines.push("", `*Grand Total: ${total}*`);
+      if (hasBreakdown) lines.push(`Skilled: ${skilled}`, `Unskilled: ${unskilled}`);
+      return lines.join("\n");
+    }
+
+    function renderReport() { $("reportPreview").textContent = reportText(); }
+
+    function renderKpis() {
+      const daily = entriesForDate($("entryDate").value);
+      $("grandTotal").textContent = daily.reduce((sum, entry) => sum + entry.workers, 0);
+      $("skilledTotal").textContent = daily.reduce((sum, entry) => sum + (entry.skillMode === "SKILLED_UNSKILLED" ? entry.skilled : 0), 0);
+      $("unskilledTotal").textContent = daily.reduce((sum, entry) => sum + (entry.skillMode === "SKILLED_UNSKILLED" ? entry.unskilled : 0), 0);
+    }
+
+    function renderAll() {
+      renderEntries();
+      renderKpis();
+      renderReport();
+      updateQueueCount();
+    }
+
+    async function shareWhatsApp() {
+      const text = reportText();
+      try {
+        if (navigator.share) await navigator.share({ text });
+        else window.location.href = `https://wa.me/?text=${encodeURIComponent(text)}`;
+      } catch (error) {
+        if (error.name !== "AbortError") showNotice(`Could not open sharing: ${error.message}`, "error");
+      }
+    }
+
+    function csvCell(value) { return `"${String(value ?? "").replaceAll('"', '""')}"`; }
+    function csvText() {
+      const rows = [CSV_HEADERS, ...entries.map(entry => [
+        entry.date, entry.foreman, entry.mobile, entry.trade, entry.area, entry.workers,
+        entry.inTime, entry.outTime, entry.skillMode, entry.skilled, entry.unskilled
+      ])];
+      return rows.map(row => row.map(csvCell).join(",")).join("\r\n");
+    }
+
+    function downloadFile(name, type, content) {
+      try {
+        const blob = new Blob([content], { type });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = name;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (error) {
+        showNotice(`Could not create ${name}: ${error.message}`, "error");
+      }
+    }
+
+    async function scanLegacy() {
+      const before = entries.length;
+      const count = await migrateLegacyKeys();
+      if (entries.length !== before) renderAll();
+      if (!count) showNotice("Old storage keys scanned; no new legacy entries found.");
+    }
+
+    async function restoreBackup(file) {
+      if (!file) return;
+      try {
+        const imported = parseEntryList(await file.text(), "Selected backup").map(normalizeEntry);
+        const byId = new Map(entries.map(entry => [entry.id, entry]));
+        let added = 0;
+        for (const entry of imported) {
+          if (!byId.has(entry.id)) {
+            byId.set(entry.id, entry);
+            added++;
+          }
+        }
+        entries = [...byId.values()];
+        if (!await persistEntries()) return;
+        renderAll();
+        showNotice(`Backup merged: ${added} new entr${added === 1 ? "y" : "ies"} added; existing IDs were kept.`);
+      } catch (error) {
+        showNotice(`Backup restore failed: ${error.message}`, "error");
+      } finally {
+        $("restoreFile").value = "";
+      }
+    }
+
+    function configDefaults() {
+      return { actionUrl: "", fields: Object.fromEntries(FORM_FIELDS.map(([key]) => [key, ""])) };
+    }
+
+    function loadFormConfig() {
+      let config = configDefaults();
+      try {
+        const raw = localStorage.getItem(FORM_CONFIG_KEY);
+        if (raw) config = { ...config, ...JSON.parse(raw), fields: { ...config.fields, ...(JSON.parse(raw).fields || {}) } };
+      } catch (error) {
+        showNotice(`Saved Form configuration could not be read: ${error.message}`, "error");
+      }
+      $("formActionUrl").value = config.actionUrl || "";
+      const host = $("formConfigFields");
+      host.replaceChildren();
+      for (const [key, labelText] of FORM_FIELDS) {
+        const row = document.createElement("div");
+        row.className = "config-row";
+        const label = document.createElement("label");
+        label.htmlFor = `field-${key}`;
+        label.textContent = `${labelText} field ID`;
+        const input = document.createElement("input");
+        input.id = `field-${key}`;
+        input.type = "text";
+        input.placeholder = "entry.123456789";
+        input.value = config.fields[key] || "";
+        row.append(label, input);
+        host.append(row);
+      }
+    }
+
+    function saveFormConfig() {
+      const actionUrl = $("formActionUrl").value.trim();
+      if (actionUrl && !/^https:\/\/docs\.google\.com\/forms\/.*\/formResponse\/?$/.test(actionUrl)) {
+        showNotice("Form action URL must be a Google Forms URL ending in /formResponse.", "error");
+        return;
+      }
+      const fields = Object.fromEntries(FORM_FIELDS.map(([key]) => [key, $(`field-${key}`).value.trim()]));
+      try {
+        localStorage.setItem(FORM_CONFIG_KEY, JSON.stringify({ actionUrl, fields }));
+        showNotice("FORM_CONFIG saved on this device.");
+      } catch (error) {
+        showNotice(`Could not save FORM_CONFIG: ${error.message}`, "error");
+      }
+    }
+
+    function readFormQueue() {
+      try {
+        const raw = localStorage.getItem(FORM_QUEUE_KEY);
+        const queue = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(queue)) throw new Error("Queue data must be an array");
+        return queue;
+      } catch (error) {
+        showNotice(`Form queue could not be read: ${error.message}`, "error");
+        return [];
+      }
+    }
+
+    function saveFormQueue(queue) {
+      try {
+        localStorage.setItem(FORM_QUEUE_KEY, JSON.stringify(queue));
+        updateQueueCount();
+        return true;
+      } catch (error) {
+        showNotice(`Could not persist pending Form queue: ${error.message}`, "error");
+        return false;
+      }
+    }
+
+    function updateQueueCount() {
+      $("queueCount").textContent = `Pending: ${readFormQueue().length}`;
+    }
+
+    function configuredForm() {
+      try {
+        const raw = localStorage.getItem(FORM_CONFIG_KEY);
+        return raw ? JSON.parse(raw) : configDefaults();
+      } catch (error) {
+        showNotice(`FORM_CONFIG is invalid: ${error.message}`, "error");
+        return configDefaults();
+      }
+    }
+
+    function buildGoogleFormData(entry, config) {
+      const data = new FormData();
+      const values = formSyncValues(entry);
+      for (const [key] of FORM_FIELDS) {
+        const fieldId = config.fields?.[key]?.trim();
+        if (fieldId) data.append(fieldId.startsWith("entry.") ? fieldId : `entry.${fieldId}`, values[key]);
+      }
+      return data;
+    }
+
+    async function sendFormEntry(entry, config) {
+      if (!config.actionUrl) throw new Error("Google Form URL is not configured");
+      if (!navigator.onLine) throw new Error("Device is offline");
+      await fetch(config.actionUrl, {
+        method: "POST",
+        mode: "no-cors",
+        body: buildGoogleFormData(entry, config)
+      });
+    }
+
+    function enqueueFormSubmission(entry) {
+      const config = configuredForm();
+      if (!config.actionUrl || !navigator.onLine) {
+        const queue = readFormQueue();
+        queue.push({ createdAt: new Date().toISOString(), entry: formSyncValues(entry) });
+        saveFormQueue(queue);
+        return;
+      }
+      sendFormEntry(entry, config).then(() => {
+        showNotice("Entry saved locally and Form submission sent.");
+      }).catch(error => {
+        const queue = readFormQueue();
+        queue.push({ createdAt: new Date().toISOString(), entry: formSyncValues(entry) });
+        if (saveFormQueue(queue)) showNotice(`Form submission queued: ${error.message}`);
+      });
+    }
+
+    async function syncFormQueue() {
+      const config = configuredForm();
+      if (!config.actionUrl) {
+        showNotice("Set the Google Form action URL first.", "error");
+        return;
+      }
+      if (!navigator.onLine) {
+        showNotice("Device is offline; pending Form rows remain queued.", "error");
+        return;
+      }
+      const queue = readFormQueue();
+      const remaining = [];
+      for (let index = 0; index < queue.length; index++) {
+        try {
+          await sendFormEntry(normalizeEntry(queue[index].entry), config);
+        } catch (error) {
+          remaining.push(...queue.slice(index));
+          saveFormQueue(remaining);
+          showNotice(`Queue sync stopped; unsent rows remain queued: ${error.message}`, "error");
+          return;
+        }
+      }
+      saveFormQueue(remaining);
+      showNotice(`Form queue sync attempted for ${queue.length} row(s). Google Forms no-cors responses cannot confirm acceptance.`);
+    }
+
+    document.querySelectorAll("nav button").forEach(button => {
+      button.addEventListener("click", () => selectTab(button.dataset.tab, button));
+    });
+    $("skillMode").addEventListener("change", updateSkillFields);
+    $("skilledWorkers").addEventListener("input", updateCalculatedTotal);
+    $("unskilledWorkers").addEventListener("input", updateCalculatedTotal);
+    $("entryDate").addEventListener("change", () => { renderKpis(); renderReport(); });
+    $("saveEntry").addEventListener("click", saveEntry);
+    $("shareWhatsApp").addEventListener("click", shareWhatsApp);
+    $("copyReport").addEventListener("click", () => copyText(reportText()));
+    $("scanLegacy").addEventListener("click", scanLegacy);
+    $("restoreFile").addEventListener("change", event => restoreBackup(event.target.files?.[0]));
+    $("saveTxt").addEventListener("click", () => downloadFile("munshi-report.txt", "text/plain;charset=utf-8", reportText()));
+    $("saveCsv").addEventListener("click", () => downloadFile("munshi-manpower.csv", "text/csv;charset=utf-8", csvText()));
+    $("saveJson").addEventListener("click", () => downloadFile("munshi-backup.json", "application/json;charset=utf-8", JSON.stringify(entries, null, 2)));
+    $("saveFormConfig").addEventListener("click", saveFormConfig);
+    $("syncFormQueue").addEventListener("click", syncFormQueue);
+    window.addEventListener("online", () => {
+      const queue = readFormQueue();
+      if (queue.length) showNotice(`${queue.length} Google Form row(s) pending. Tap Sync Pending Queue to retry.`);
+    });
+
+    $("entryDate").value = todayIso();
+    updateSkillFields();
+    initializeStorage().catch(error => {
+      showNotice(`App startup failed safely: ${error.message}`, "error");
+    });
+  </script>
+</body>
+</html>
