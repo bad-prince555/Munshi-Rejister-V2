@@ -1,6 +1,7 @@
 package com.munshi.manpower
 
 import android.content.Intent
+import android.net.Uri
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.DialogInterface
@@ -20,6 +21,7 @@ class MainActivity : AppCompatActivity() {
 
     private val prefsName = "munshi_manpower_prefs"
     private val keyEntries = "entries_json"
+    private val keyContacts = "contacts_json"
 
     private lateinit var spTrade: Spinner
     private lateinit var btnDate: Button
@@ -105,6 +107,125 @@ class MainActivity : AppCompatActivity() {
         navEntry.setOnClickListener { switchTab(0) }
         navWhatsapp.setOnClickListener { switchTab(1) }
         navFiles.setOnClickListener { switchTab(2) }
+        findViewById<Button>(R.id.btnContacts).setOnClickListener { showContactsDialog() }
+    }
+
+    private fun loadContactsArray(): JSONArray {
+        val raw = getSharedPreferences(prefsName, MODE_PRIVATE).getString(keyContacts, "[]")
+        return try {
+            JSONArray(raw)
+        } catch (e: Exception) {
+            toast("Could not read saved contacts")
+            JSONArray()
+        }
+    }
+
+    private fun saveContactsArray(contacts: JSONArray) {
+        getSharedPreferences(prefsName, MODE_PRIVATE)
+            .edit()
+            .putString(keyContacts, contacts.toString())
+            .apply()
+    }
+
+    private fun showContactsDialog() {
+        var contactsDialog: AlertDialog? = null
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), 0)
+        }
+        val contacts = loadContactsArray()
+        if (contacts.length() == 0) {
+            content.addView(TextView(this).apply {
+                text = "No saved contacts. Add one to get started."
+                textSize = 14f
+                setPadding(0, dp(8), 0, dp(12))
+            })
+        } else {
+            for (index in 0 until contacts.length()) {
+                val contact = contacts.optJSONObject(index) ?: continue
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(4), 0, dp(4))
+                }
+                row.addView(TextView(this).apply {
+                    text = "${contact.optString("name")}\n${contact.optString("number")}"
+                    textSize = 14f
+                    setPadding(0, dp(4), dp(8), dp(4))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(Button(this).apply {
+                    text = "Call"
+                    isAllCaps = false
+                    setOnClickListener {
+                        val dialIntent = Intent(
+                            Intent.ACTION_DIAL,
+                            Uri.fromParts("tel", contact.optString("number"), null)
+                        )
+                        startActivity(dialIntent)
+                    }
+                })
+                row.addView(Button(this).apply {
+                    text = "X"
+                    contentDescription = "Delete ${contact.optString("name")}"
+                    setOnClickListener {
+                        val updated = loadContactsArray()
+                        if (index in 0 until updated.length()) {
+                            updated.remove(index)
+                            saveContactsArray(updated)
+                            contactsDialog?.dismiss()
+                            showContactsDialog()
+                        }
+                    }
+                })
+                content.addView(row)
+            }
+        }
+
+        contactsDialog = AlertDialog.Builder(this)
+            .setTitle("App Contacts")
+            .setView(ScrollView(this).apply { addView(content) })
+            .setPositiveButton("+ Add Contact") { _, _ -> showAddContactDialog() }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showAddContactDialog() {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+        }
+        val nameInput = EditText(this).apply {
+            hint = "Contact name"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_PERSON_NAME
+        }
+        val numberInput = EditText(this).apply {
+            hint = "Phone number"
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+        }
+        form.addView(nameInput)
+        form.addView(numberInput)
+
+        AlertDialog.Builder(this)
+            .setTitle("Add Contact")
+            .setView(form)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val name = nameInput.text.toString().trim()
+                val number = numberInput.text.toString().trim()
+                if (name.isEmpty() || number.isEmpty()) {
+                    toast("Name and phone number are required")
+                } else {
+                    val contacts = loadContactsArray()
+                    contacts.put(JSONObject().apply {
+                        put("name", name)
+                        put("number", number)
+                    })
+                    saveContactsArray(contacts)
+                    showContactsDialog()
+                }
+            }
+            .show()
     }
 
     private fun setupInputs() {
